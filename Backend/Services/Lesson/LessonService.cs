@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Backend.DB.Models;
 using Backend.DTO.Class;
 using Backend.DTO.Lesson;
@@ -411,7 +411,8 @@ namespace Backend.Services.Lesson
                     .Where(l => l.ClassStudent.Class.Status == true &&
                                 l.ClassStudent.Class.MentorId == mentorId &&
                                 l.Date >= startDate && l.Date <= endDate)
-                    .GroupBy(l => l.Date).Select(l => l.FirstOrDefault())
+                    .GroupBy(l => new { l.Date, l.ClassStudent.ClassId })
+                    .Select(g => g.FirstOrDefault())
                     .ToListAsync();
 
                 if (!teachingSchedule.Any()) throw new Exception("Không tìm thấy bài học!");

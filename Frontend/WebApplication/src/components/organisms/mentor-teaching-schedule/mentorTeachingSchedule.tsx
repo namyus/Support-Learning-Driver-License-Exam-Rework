@@ -2,47 +2,44 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppDispatch } from '../../../app/store';
 import {
-  fetchClassesByMentorId,
+  fetchClasses,
   fetchMentorTeachingSchedule,
 } from '../../../features/classes/classesSlice';
+import {
+  extractCalendarYMD,
+  filterActiveClassesForMentor,
+  formatLocalDateYMD,
+  formatShortDayMonth,
+  getMondayFirstDayIndex,
+  getWeekBounds,
+  getWeekNumberForDate,
+  isDateWithinWeek,
+  resolveLessonRowBucket,
+  type MentorClassSummary,
+  type MentorScheduleLesson,
+} from '../../../features/classes/mentorScheduleUtils';
 import { fetchMentorByUserId } from '../../../features/mentors/mentorsSlice';
 import { getApiErrorStatus } from '../../../features/shared/apiError';
 import './mentor-teaching-schedule.scss';
-
-const formatDate = (date: Date) => {
-  return `${date.getDate().toString().padStart(2, '0')}/${(
-    date.getMonth() + 1
-  )
-    .toString()
-    .padStart(2, '0')}`;
-};
 
 interface DateOptionItem {
   label: string;
   value: number;
 }
 
-interface MentorClassItem {
-  classId?: number | string;
-  courseId?: string;
-}
-
-interface ScheduleLessonItem {
-  lessonId?: number | string;
-  classId: number | string;
-  lessonContent?: string;
-  date: string;
-  location?: string;
-  shift?: string;
-}
+type MentorClassItem = MentorClassSummary;
+type ScheduleLessonItem = MentorScheduleLesson;
 
 function TeachingSchedule() {
   const dispatch = useAppDispatch();
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
-  const [selectedWeek, setSelectedWeek] = useState(1);
+  const [selectedWeek, setSelectedWeek] = useState(() =>
+    getWeekNumberForDate(new Date())
+  );
   const [dateOptions, setDateOptions] = useState<DateOptionItem[]>([]);
   const [weekStartDate, setWeekStartDate] = useState<Date | null>(null);
   const [weekEndDate, setWeekEndDate] = useState<Date | null>(null);
+  const [activeMentorId, setActiveMentorId] = useState<number | string | null>(null);
   const [mentorClass, setMentorClass] = useState<MentorClassItem[] | null>(null);
   const [scheduleData, setScheduleData] = useState<ScheduleLessonItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -50,8 +47,9 @@ function TeachingSchedule() {
   const navigate = useNavigate();
 
   const handleClassClick = (classId: number | string, date: string) => {
+    const normalizedDate = extractCalendarYMD(date) ?? date;
     localStorage.setItem('selectedClassId', String(classId));
-    localStorage.setItem('selectedDate', date);
+    localStorage.setItem('selectedDate', normalizedDate);
     navigate('diem-danh/' + classId);
   };
 
@@ -74,17 +72,22 @@ function TeachingSchedule() {
 
       if (!activeMentor || !activeMentor.mentorId) {
         console.error('Mentor data or mentorId is missing');
+        setActiveMentorId(null);
         setMentorClass([]);
         return;
       }
 
-      const classData = await dispatch(
-        fetchClassesByMentorId(activeMentor.mentorId)
-      ).unwrap();
-      setMentorClass(Array.isArray(classData) ? classData : []);
+      setActiveMentorId(activeMentor.mentorId);
+
+      // Fetch all classes and filter by mentorId so BOTH active theory and practice classes are counted
+      const allClasses = await dispatch(fetchClasses()).unwrap();
+      const assignedClasses = Array.isArray(allClasses)
+        ? filterActiveClassesForMentor(allClasses, activeMentor.mentorId)
+        : [];
+      setMentorClass(assignedClasses);
     } catch (error) {
       console.error('Error fetching mentor class:', error);
-      setLoadError('Không thể tải danh sách lớp phụ trách.');
+      setMentorClass([]);
     }
   }, [dispatch]);
 
@@ -93,10 +96,7 @@ function TeachingSchedule() {
   }, [getClassByMentorID]);
 
   const renderScheduleData = () => {
-    const dateNow = new Date();
-    const formattedDateNow = dateNow.toISOString().split('T')[0];
-    const dateNowAsDate = new Date(formattedDateNow);
-    dateNowAsDate.setHours(0, 0, 0, 0);
+    const todayYmd = formatLocalDateYMD(new Date());
 
     const morningSchedule: ScheduleLessonItem[][] = Array(7)
       .fill(null)
@@ -104,141 +104,120 @@ function TeachingSchedule() {
     const afternoonSchedule: ScheduleLessonItem[][] = Array(7)
       .fill(null)
       .map(() => []);
+    const theorySchedule: ScheduleLessonItem[][] = Array(7)
+      .fill(null)
+      .map(() => []);
+
+    const weekStartYmd = weekStartDate ? formatLocalDateYMD(weekStartDate) : '';
+    const weekEndYmd = weekEndDate ? formatLocalDateYMD(weekEndDate) : '';
 
     const filteredClasses = scheduleData.filter((classInfo) => {
-      if (!weekStartDate || !weekEndDate) return false;
-      const classDate = new Date(classInfo.date);
-      return classDate >= weekStartDate && classDate <= weekEndDate;
+      if (!weekStartYmd || !weekEndYmd) return false;
+      return isDateWithinWeek(classInfo.date, weekStartYmd, weekEndYmd);
     });
 
     filteredClasses.forEach((classInfo) => {
-      const classDate = new Date(classInfo.date);
-      const dayIndex = (classDate.getDay() + 6) % 7;
-      const shift = classInfo.shift;
+      const ymd = extractCalendarYMD(classInfo.date);
+      if (!ymd) return;
+      const dayIndex = getMondayFirstDayIndex(ymd);
+      const bucket = resolveLessonRowBucket(classInfo);
 
       const targetSchedule =
-        shift === 'Sáng' || shift === 'Sáng'
+        bucket === 'morning'
           ? morningSchedule
+          : bucket === 'theory'
+          ? theorySchedule
           : afternoonSchedule;
 
-      if (targetSchedule[dayIndex]) {
+      if (dayIndex >= 0 && targetSchedule[dayIndex]) {
         targetSchedule[dayIndex].push(classInfo);
       }
     });
 
+    const hasTheoryRowItems = theorySchedule.some((dayItems) => dayItems.length > 0);
+
+    const renderSlotCells = (
+      rowDays: ScheduleLessonItem[][],
+      cellClassName: string
+    ) =>
+      rowDays.map((dayLessons, dayIndex) => (
+        <td key={dayIndex} className={`${cellClassName} schedule-day-cell`}>
+          {dayLessons.length > 0 ? (
+            <div className="schedule-slot-stack">
+              {dayLessons.map((classInfo, classIndex) => {
+                const lessonYmd = extractCalendarYMD(classInfo.date) ?? '';
+                const isCompleted = Boolean(lessonYmd && lessonYmd <= todayYmd);
+                return (
+                  <div
+                    key={classInfo.lessonId ?? classIndex}
+                    className="schedule-lesson-card"
+                    onClick={() =>
+                      handleClassClick(classInfo.classId, classInfo.date)
+                    }
+                  >
+                    <div className="schedule-lesson-card__top">
+                      <strong className="schedule-lesson-card__title">
+                        {classInfo.lessonContent ||
+                          (classInfo.isTheory ? 'Lý thuyết' : 'Thực hành')}
+                      </strong>
+                      <span
+                        className={`schedule-status-badge ${
+                          isCompleted ? 'is-completed' : 'is-upcoming'
+                        }`}
+                      >
+                        {isCompleted ? 'Đã diễn ra' : 'Chưa diễn ra'}
+                      </span>
+                    </div>
+                    <a
+                      href="/"
+                      className="schedule-lesson-card__link"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleClassClick(classInfo.classId, classInfo.date);
+                      }}
+                    >
+                      Lớp: #{classInfo.classId}
+                      {classInfo.courseId ? ` • ${classInfo.courseId}` : ''} (Điểm danh)
+                    </a>
+                    <span className="schedule-lesson-card__meta">
+                      {classInfo.isTheory ? 'Lý thuyết • ' : 'Thực hành • '}
+                      Địa điểm: {classInfo.location || 'Trung tâm đào tạo'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="schedule-empty-slot">—</span>
+          )}
+        </td>
+      ));
+
     return (
       <>
+        {hasTheoryRowItems && (
+          <tr className="study-slot">
+            <td className="shift-cell">
+              <span className="shift-badge shift-badge--theory">Lý thuyết</span>
+              <small className="shift-time">Theo lịch buổi học</small>
+            </td>
+            {renderSlotCells(theorySchedule, 'theory-slot')}
+          </tr>
+        )}
         <tr className="study-slot">
           <td className="shift-cell">
             <span className="shift-badge shift-badge--morning">Ca sáng</span>
             <small className="shift-time">07:30 – 11:30</small>
           </td>
-          {morningSchedule.map((morningClasses, morningIndex) => (
-            <td key={morningIndex} className="morning-slot schedule-day-cell">
-              {morningClasses.length > 0 ? (
-                <div className="schedule-slot-stack">
-                  {morningClasses.map((classInfo, classIndex) => {
-                    const isCompleted =
-                      new Date(classInfo.date) <= dateNowAsDate;
-                    return (
-                      <div
-                        key={classIndex}
-                        className="schedule-lesson-card"
-                        onClick={() =>
-                          handleClassClick(classInfo.classId, classInfo.date)
-                        }
-                      >
-                        <div className="schedule-lesson-card__top">
-                          <strong className="schedule-lesson-card__title">
-                            {classInfo.lessonContent || 'Thực hành'}
-                          </strong>
-                          <span
-                            className={`schedule-status-badge ${
-                              isCompleted ? 'is-completed' : 'is-upcoming'
-                            }`}
-                          >
-                            {isCompleted ? 'Đã diễn ra' : 'Chưa diễn ra'}
-                          </span>
-                        </div>
-                        <a
-                          href="/"
-                          className="schedule-lesson-card__link"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleClassClick(classInfo.classId, classInfo.date);
-                          }}
-                        >
-                          Lớp: #{classInfo.classId} (Điểm danh)
-                        </a>
-                        <span className="schedule-lesson-card__meta">
-                          Địa điểm: {classInfo.location || 'Sân tập trung tâm'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <span className="schedule-empty-slot">—</span>
-              )}
-            </td>
-          ))}
+          {renderSlotCells(morningSchedule, 'morning-slot')}
         </tr>
         <tr className="study-slot">
           <td className="shift-cell">
             <span className="shift-badge shift-badge--afternoon">Ca chiều</span>
             <small className="shift-time">13:30 – 17:30</small>
           </td>
-          {afternoonSchedule.map((afternoonClasses, afternoonIndex) => (
-            <td key={afternoonIndex} className="afternoon-slot schedule-day-cell">
-              {afternoonClasses.length > 0 ? (
-                <div className="schedule-slot-stack">
-                  {afternoonClasses.map((classInfo, classIndex) => {
-                    const isCompleted =
-                      new Date(classInfo.date) <= dateNowAsDate;
-                    return (
-                      <div
-                        key={classIndex}
-                        className="schedule-lesson-card"
-                        onClick={() =>
-                          handleClassClick(classInfo.classId, classInfo.date)
-                        }
-                      >
-                        <div className="schedule-lesson-card__top">
-                          <strong className="schedule-lesson-card__title">
-                            {classInfo.lessonContent || 'Thực hành'}
-                          </strong>
-                          <span
-                            className={`schedule-status-badge ${
-                              isCompleted ? 'is-completed' : 'is-upcoming'
-                            }`}
-                          >
-                            {isCompleted ? 'Đã diễn ra' : 'Chưa diễn ra'}
-                          </span>
-                        </div>
-                        <a
-                          href="/"
-                          className="schedule-lesson-card__link"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleClassClick(classInfo.classId, classInfo.date);
-                          }}
-                        >
-                          Lớp: #{classInfo.classId} (Điểm danh)
-                        </a>
-                        <span className="schedule-lesson-card__meta">
-                          Địa điểm: {classInfo.location || 'Sân tập trung tâm'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <span className="schedule-empty-slot">—</span>
-              )}
-            </td>
-          ))}
+          {renderSlotCells(afternoonSchedule, 'afternoon-slot')}
         </tr>
       </>
     );
@@ -246,16 +225,7 @@ function TeachingSchedule() {
 
   const fetchScheduleData = useCallback(async () => {
     try {
-      const rawMentor = sessionStorage.getItem('loginedMentor');
-      const currentMentor = rawMentor ? JSON.parse(rawMentor) : null;
-
-      if (
-        !mentorClass ||
-        mentorClass.length === 0 ||
-        !currentMentor?.mentorId ||
-        !weekStartDate ||
-        !weekEndDate
-      ) {
+      if (!activeMentorId || !weekStartDate || !weekEndDate) {
         setScheduleData([]);
         return;
       }
@@ -265,9 +235,9 @@ function TeachingSchedule() {
 
       const scheduleRes = await dispatch(
         fetchMentorTeachingSchedule({
-          mentorId: currentMentor.mentorId,
-          startDate: weekStartDate.toISOString().split('T')[0],
-          endDate: weekEndDate.toISOString().split('T')[0],
+          mentorId: activeMentorId,
+          startDate: formatLocalDateYMD(weekStartDate),
+          endDate: formatLocalDateYMD(weekEndDate),
         })
       ).unwrap();
 
@@ -288,7 +258,7 @@ function TeachingSchedule() {
     } finally {
       setIsLoading(false);
     }
-  }, [dispatch, mentorClass, weekStartDate, weekEndDate]);
+  }, [dispatch, activeMentorId, weekStartDate, weekEndDate]);
 
   useEffect(() => {
     void fetchScheduleData();
@@ -296,22 +266,13 @@ function TeachingSchedule() {
 
   const generateDateOptions = useCallback((year: number) => {
     const options: DateOptionItem[] = [];
-
-    const startDate = new Date(year, 0, 1);
-    startDate.setDate(startDate.getDate() - startDate.getDay() + 1);
-
     for (let week = 1; week <= 52; week++) {
-      const endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + 6);
-
+      const { startDate, endDate } = getWeekBounds(year, week);
       options.push({
-        label: `${formatDate(startDate)} - ${formatDate(endDate)}`,
+        label: `${formatShortDayMonth(startDate)} - ${formatShortDayMonth(endDate)}`,
         value: week,
       });
-
-      startDate.setDate(startDate.getDate() + 7);
     }
-
     setDateOptions(options);
   }, []);
 
@@ -326,47 +287,24 @@ function TeachingSchedule() {
   }, [selectedYear, generateDateOptions]);
 
   useEffect(() => {
-    const currentYear = selectedYear;
-    const startDate = new Date(currentYear, 0, 1);
-    startDate.setDate(startDate.getDate() - startDate.getDay() + 1);
-    startDate.setDate(startDate.getDate() + (selectedWeek - 1) * 7);
-
-    const endDate = new Date(startDate);
-    endDate.setDate(endDate.getDate() + 6);
-
+    const { startDate, endDate } = getWeekBounds(selectedYear, selectedWeek);
     setWeekStartDate(startDate);
     setWeekEndDate(endDate);
   }, [selectedWeek, selectedYear]);
 
   const updateSelectedTime = () => {
     const currentDate = new Date();
-    if (!currentDate) {
-      return;
-    }
-
-    const currentYear = currentDate.getFullYear();
-    const currentWeek = Math.ceil(
-      (currentDate.getTime() - new Date(currentYear, 0, 1).getTime()) /
-        (7 * 24 * 60 * 60 * 1000)
-    );
-
-    setSelectedYear(currentYear);
-    setSelectedWeek(currentWeek);
+    setSelectedYear(currentDate.getFullYear());
+    setSelectedWeek(getWeekNumberForDate(currentDate));
   };
 
   useEffect(() => {
     updateSelectedTime();
-
-    const intervalId = setInterval(() => {
-      updateSelectedTime();
-    }, 60000);
-
-    return () => clearInterval(intervalId);
   }, []);
 
   const currentYearOption = new Date().getFullYear();
   const availableYears = Array.from(
-    new Set([2023, 2024, 2025, 2026, currentYearOption, selectedYear])
+    new Set([2023, 2024, 2025, 2026, 2027, currentYearOption, selectedYear])
   ).sort((a, b) => a - b);
 
   return (
@@ -427,7 +365,7 @@ function TeachingSchedule() {
 
               {weekStartDate && weekEndDate && (
                 <div className="mentor-week-range-badge">
-                  Khung tuần: <strong>{formatDate(weekStartDate)} – {formatDate(weekEndDate)}/{selectedYear}</strong>
+                  Khung tuần: <strong>{formatShortDayMonth(weekStartDate)} – {formatShortDayMonth(weekEndDate)}/{selectedYear}</strong>
                 </div>
               )}
             </div>
@@ -457,7 +395,7 @@ function TeachingSchedule() {
                       ? [...Array(7)].map((_, dayIndex) => {
                           const currentDate = new Date(weekStartDate);
                           currentDate.setDate(currentDate.getDate() + dayIndex);
-                          return <th key={dayIndex}>{formatDate(currentDate)}</th>;
+                          return <th key={dayIndex}>{formatShortDayMonth(currentDate)}</th>;
                         })
                       : [...Array(7)].map((_, dayIndex) => (
                           <th key={dayIndex}>—</th>
