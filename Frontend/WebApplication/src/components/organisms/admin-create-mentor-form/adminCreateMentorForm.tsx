@@ -6,6 +6,7 @@ import { useAppDispatch } from '../../../app/store';
 import { createMentor as createMentorThunk } from '../../../features/mentors/mentorsSlice';
 import type { CreateMentorPayload } from '../../../features/mentors/mentorsTypes';
 import type { ApiRejectedPayload } from '../../../features/shared/apiError';
+import CreatePrerequisitePanel from '../../molecules/create-prerequisite-panel/CreatePrerequisitePanel';
 
 function CreateMentorForm() {
   const dispatch = useAppDispatch();
@@ -89,6 +90,35 @@ function CreateMentorForm() {
       </div>
 
       <div className="create-mentor-form">
+        <CreatePrerequisitePanel
+          title="Điều kiện tạo tài khoản giáo viên"
+          items={[
+            {
+              id: 'mentor-required',
+              label: 'Điền đầy đủ 6 trường thông tin bắt buộc có dấu *',
+              status: 'info',
+              detail: 'Tên đăng nhập phải là duy nhất trong hệ thống; số điện thoại định dạng 10 chữ số.',
+            },
+            {
+              id: 'mentor-role',
+              label: 'Phân công giảng dạy (Lý thuyết / Thực hành)',
+              status:
+                inputData.isTeachingTheory || inputData.isTeachingPractice
+                  ? 'ready'
+                  : 'info',
+              detail:
+                inputData.isTeachingTheory || inputData.isTeachingPractice
+                  ? `Đã chọn: ${[
+                      inputData.isTeachingTheory ? 'Dạy lý thuyết' : null,
+                      inputData.isTeachingPractice ? 'Dạy thực hành' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' & ')}.`
+                  : 'Nên chọn ít nhất 1 hình thức giảng dạy để có thể gán lớp lý thuyết khi tạo khoá học hoặc đăng ký ca thực hành.',
+            },
+          ]}
+        />
+
         {error && (
           <div className="mentor-form-alert mentor-form-alert--error" role="alert">
             {error}

@@ -6,6 +6,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import BrandLogo from '../../atoms/brand-logo/brandLogo';
+import CreatePrerequisitePanel from '../../molecules/create-prerequisite-panel/CreatePrerequisitePanel';
+import {
+  formatActionableApiError,
+  validateRegistrationInput,
+} from '../../../utils/createFormValidation';
 import {
   faCircleExclamation,
   faEye,
@@ -41,15 +46,7 @@ function RegisterForm() {
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const phoneFormat = /^0\d{9}$/;
-  const nameFormat = /^[\p{L} ]{5,32}$/u;
   const navigate = useNavigate();
-  const requiredFields: Array<keyof Pick<RegistrationFormData, 'username' | 'password' | 'fullName' | 'phone'>> = [
-    'username',
-    'password',
-    'fullName',
-    'phone',
-  ];
 
   const handleRegister = async () => {
     if (isSubmitting) {
@@ -58,28 +55,15 @@ function RegisterForm() {
 
     setError(null);
 
-    const missingFields = requiredFields.filter((field) => {
-      const value = formData[field];
-      return field === 'password' ? !value : !value.trim();
+    const validationError = validateRegistrationInput({
+      username: formData.username,
+      fullName: formData.fullName,
+      phone: formData.phone,
+      password: formData.password,
+      confirmPassword,
     });
-
-    if (missingFields.length > 0 || !confirmPassword) {
-      setError('Vui lòng điền đầy đủ thông tin!');
-      return;
-    }
-
-    if (!nameFormat.test(formData.fullName) || !nameFormat.test(formData.fullName.trim())) {
-      setError('Họ và tên không hợp lệ.');
-      return;
-    }
-
-    if (!phoneFormat.test(formData.phone)) {
-      setError('Số điện thoại không hợp lệ.');
-      return;
-    }
-
-    if (formData.password !== confirmPassword) {
-      setError('Mật khẩu không khớp.');
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
@@ -88,16 +72,18 @@ function RegisterForm() {
     try {
       await api.post('User/Register', formData);
       navigate('/dang-nhap');
-      toast.success('Đăng ký thành công!');
+      toast.success('Đăng ký tài khoản thành công! Vui lòng đăng nhập bằng tên đăng nhập vừa tạo.');
     } catch (err: unknown) {
+      let rawBackendError: string | undefined;
       if (axios.isAxiosError<RegisterErrorResponse>(err)) {
-        const backendError = err.response?.data?.error;
-        if (typeof backendError === 'string' && backendError.trim().length > 0) {
-          setError(backendError);
-          return;
-        }
+        rawBackendError = err.response?.data?.error;
       }
-      setError('Không thể hoàn tất đăng ký lúc này. Vui lòng kiểm tra kết nối và thử lại sau.');
+      setError(
+        formatActionableApiError(
+          rawBackendError,
+          'Không thể hoàn tất đăng ký tài khoản lúc này. Vui lòng kiểm tra lại tên đăng nhập, số điện thoại và kết nối mạng rồi thử lại.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -121,6 +107,24 @@ function RegisterForm() {
       </div>
 
       <div className="rectangle-border">
+        <CreatePrerequisitePanel
+          title="Yêu cầu thông tin đăng ký tài khoản"
+          items={[
+            {
+              id: 'reg-username',
+              label: 'Tên đăng nhập duy nhất (dùng để đăng nhập, không dùng email)',
+              status: 'info',
+              detail: 'Tài khoản mới tự động được cấp quyền Học viên (Member) để chọn và đăng ký khoá học B2.',
+            },
+            {
+              id: 'reg-format',
+              label: 'Định dạng họ tên và số điện thoại',
+              status: 'info',
+              detail: 'Họ và tên từ 5–32 ký tự chữ cái tiếng Việt và khoảng trắng; số điện thoại gồm 10 chữ số bắt đầu bằng 0 và chưa từng đăng ký.',
+            },
+          ]}
+        />
+
         {error && (
           <div className="error-message" role="alert" aria-live="assertive">
             <FontAwesomeIcon
@@ -135,18 +139,19 @@ function RegisterForm() {
         <form onSubmit={handleSubmit} noValidate>
           <div className="form-group">
             <label htmlFor="username" className="form-label">
-              Tên đăng nhập
+              Tên đăng nhập <span className="required-asterisk" aria-hidden="true">*</span>
             </label>
             <div className="inputField">
               <FontAwesomeIcon icon={faUser} className="icon field-icon" aria-hidden="true" />
               <input
                 type="text"
                 id="username"
-                placeholder="Nhập tên đăng nhập"
+                placeholder="Nhập tên đăng nhập (dùng để đăng nhập)"
                 name="username"
                 value={formData.username}
                 autoComplete="username"
                 disabled={isSubmitting}
+                required
                 onChange={(e) =>
                   setFormData({ ...formData, username: e.target.value })
                 }
@@ -156,7 +161,7 @@ function RegisterForm() {
 
           <div className="form-group">
             <label htmlFor="fullName" className="form-label">
-              Họ và tên
+              Họ và tên <span className="required-asterisk" aria-hidden="true">*</span>
             </label>
             <div className="inputField">
               <FontAwesomeIcon icon={faUser} className="icon field-icon" aria-hidden="true" />
@@ -168,6 +173,7 @@ function RegisterForm() {
                 value={formData.fullName}
                 autoComplete="name"
                 disabled={isSubmitting}
+                required
                 onChange={(e) =>
                   setFormData({ ...formData, fullName: e.target.value })
                 }
@@ -177,7 +183,7 @@ function RegisterForm() {
 
           <div className="form-group">
             <label htmlFor="phone" className="form-label">
-              Số điện thoại
+              Số điện thoại <span className="required-asterisk" aria-hidden="true">*</span>
             </label>
             <div className="inputField">
               <FontAwesomeIcon icon={faPhone} className="icon field-icon" aria-hidden="true" />
@@ -190,6 +196,7 @@ function RegisterForm() {
                 value={formData.phone}
                 autoComplete="tel"
                 disabled={isSubmitting}
+                required
                 onChange={(e) =>
                   setFormData({ ...formData, phone: e.target.value })
                 }
@@ -199,7 +206,7 @@ function RegisterForm() {
 
           <div className="form-group">
             <label htmlFor="password" className="form-label">
-              Mật khẩu
+              Mật khẩu <span className="required-asterisk" aria-hidden="true">*</span>
             </label>
             <div className="inputField">
               <FontAwesomeIcon icon={faLock} className="icon field-icon" aria-hidden="true" />
@@ -233,7 +240,7 @@ function RegisterForm() {
 
           <div className="form-group">
             <label htmlFor="confirmPassword" className="form-label">
-              Nhập lại mật khẩu
+              Nhập lại mật khẩu <span className="required-asterisk" aria-hidden="true">*</span>
             </label>
             <div className="inputField">
               <FontAwesomeIcon icon={faLock} className="icon field-icon" aria-hidden="true" />

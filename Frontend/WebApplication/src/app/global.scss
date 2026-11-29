@@ -1,5 +1,7 @@
 /* Import Bootstrap CSS */
 @import 'bootstrap/dist/css/bootstrap.min.css';
+/* Shared standardized modal & create-form prerequisite styles */
+@import './shared-modal.scss';
 /* Import Tailwind CSS Base Styles */
 @tailwind components;
 @tailwind utilities;

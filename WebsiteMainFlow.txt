@@ -1,0 +1,249 @@
+================================================================================
+FDriving — Website Main Flow & Demonstration Guide
+================================================================================
+
+This guide provides two structured walkthroughs of the Driving License Learning
+System (FDriving):
+  Section A: HR Demonstration Flow (step-by-step live demo script)
+  Section B: Technical Lead Demonstration Flow (architecture & engineering review)
+
+All routes, roles, and demo accounts referenced below are verified against the
+actual codebase and canonical seed script (Others/DrivingLicense_Demo_Database.sql).
+See Account.txt at the repository root for all demo credentials.
+
+================================================================================
+SECTION A — HR DEMONSTRATION FLOW (END-TO-END BUSINESS WALKTHROUGH)
+================================================================================
+
+Prerequisites before starting the demo:
+- Database initialized with Others/DrivingLicense_Demo_Database.sql (all 9 B2
+  courses are future-dated between 2026-12-06 and 2027-02-26; 0 expired courses;
+  0 pre-seeded dummy Lesson rows—lessons are created live in Steps 5 and 7).
+- Backend API and Frontend WebApplication are running.
+
+--------------------------------------------------------------------------------
+Step 1: Browse Available Courses
+--------------------------------------------------------------------------------
+- Account Role:   Guest (not logged in) or Member (demo_member_4)
+- Route:          /  ->  /khoahoc/12/2026
+- Action:         Open the homepage, view center introduction and news modal,
+                  then browse upcoming B2 courses for December 2026.
+- Expected:       Active upcoming courses (e.g., 1201B2, 1202B2, 1203B2) display
+                  start/end dates, tuition fee (22,500,000 VND), and capacity.
+- What to show:   Clean public landing experience, responsive layout, and
+                  real-time course availability filtered by month/year.
+
+--------------------------------------------------------------------------------
+Step 2: Register Account & Enroll in a Course
+--------------------------------------------------------------------------------
+- Account Role:   New Member (via /dang-ky) OR existing unpaid Member (demo_member_4)
+- Route:          /dang-ky  ->  /dang-nhap  ->  /khoahoc/xac-nhan-khoa-hoc/:courseName
+- Action:         Register a new user account, log in, select an open course
+                  (e.g., 1202B2), and submit the course enrollment/profile form
+                  (identity card, DOB, address, license tier).
+- Expected:       A dbo.Member record is created with isPaid = 0 and linked to
+                  the selected courseId.
+- What to show:   How prospective learners submit their official B2 dossier
+                  online before visiting the center for tuition payment.
+
+--------------------------------------------------------------------------------
+Step 3: Staff Reviews & Confirms Offline Payment (Manual Administrative Step)
+--------------------------------------------------------------------------------
+- Account Role:   Staff (demo_staff_1 / Demo@123456)
+- Route:          /quan-ly-thanh-vien
+- Action:         Locate an unpaid member (e.g., demo_member_4 in 1202B2 or the
+                  newly registered member), click "Thanh toán", review the
+                  standardized payment confirmation modal (tuition fee and
+                  Vietnamese amount-in-words), and click "Xác nhận thanh toán".
+- Expected:       In one atomic backend transaction (POST /api/Invoice/create),
+                  the system:
+                    1) Marks Member.isPaid = 1
+                    2) Creates an Invoice record
+                    3) Creates a Student record (e.g., 1202B2.01)
+                    4) Enrolls the student in the course's Theory Class
+                       (ClassStudent)
+                    5) Increments Course.numberOfStudents
+- What to show:   Real-world center workflow where offline/counter payment is
+                  verified by Staff and atomically transitions a Member into an
+                  enrolled Student. (No online payment gateway is integrated.)
+
+--------------------------------------------------------------------------------
+Step 4: Verify Student Enrollment & Class Relationships
+--------------------------------------------------------------------------------
+- Account Role:   Admin (demo_admin_1 / Demo@123456)
+- Route:          /quan-ly-hoc-vien  and  /quan-ly-thanh-toan
+- Action:         Open Student Management to see the newly created Student ID
+                  and open Payment Management to see the generated Invoice.
+- Expected:       The member now appears as an active Student with an invoice
+                  and theory class enrollment ready for scheduling.
+- What to show:   Traceability across Member -> Invoice -> Student -> Class.
+
+--------------------------------------------------------------------------------
+Step 5: Admin Manages Courses & Schedules Theory Lessons
+--------------------------------------------------------------------------------
+- Account Role:   Admin (demo_admin_1 / Demo@123456)
+- Route:          /quan-ly-khoa-hoc/tao-khoa-hoc (optional course creation)
+                  /quan-ly-lich-hoc/lop-ly-thuyet  ->  .../tao-lop-hoc
+- Action:         Select course 1201B2 (which has 5 enrolled students) or the
+                  course just paid in Step 3, click to create theory lessons,
+                  review the prerequisite checklist and CourseDetails date range
+                  (for 1201B2: 06/12/2026 - 16/12/2026), choose curriculum
+                  topics, room/location, and dates, then submit.
+- Expected:       Backend (POST /api/Lesson/createTheoryLesson) creates theory
+                  Lesson records for every student enrolled in the theory class.
+                  (Note: The canonical seed intentionally starts with 0 Lessons,
+                  so this step is required before Mentor/Student schedules show
+                  theory sessions.)
+- What to show:   Explicit schedule prerequisites, date-range validation, and
+                  how one Admin schedule action populates schedules for all
+                  enrolled students and the assigned theory Mentor.
+
+--------------------------------------------------------------------------------
+Step 6: Mentor Views Theory Teaching Schedule & Records Attendance
+--------------------------------------------------------------------------------
+- Account Role:   Mentor (demo_mentor_1 / Demo@123456 for 1201B2; or
+                  demo_mentor_4 for 1202B2)
+- Route:          /lich-day  ->  /lich-day/diem-danh/:classId
+- Action:         Navigate to the week containing the scheduled theory lessons
+                  (e.g., week of 06/12/2026 for 1201B2), click the lesson card,
+                  and mark student attendance.
+- Expected:       The Mentor sees both theory and practice classes on /lich-day
+                  (once lessons exist—0 lessons are pre-seeded before Step 5/7)
+                  and can save attendance for all enrolled students in the class.
+- What to show:   Unified Mentor weekly calendar supporting both theory and
+                  practice classes with live attendance tracking.
+
+--------------------------------------------------------------------------------
+Step 7: Admin Manages Practice Scheduling (& Mentor Registers Practice Shifts)
+--------------------------------------------------------------------------------
+- Account Role:   Mentor (demo_mentor_1 or demo_mentor_2) -> Member (demo_member_1)
+                  -> Admin (demo_admin_1)
+- Routes:         1) Mentor: /danh-sach-khoa-hoc-giao-vien/dang-ki-lich-day/:courseId
+                     (register weekly Mon-Fri Morning/Afternoon practice shifts)
+                  2) Member: /khoa-hoc-cua-ban/danh-sach-khoa-hoc
+                     (register into an available practice class slot, max 3 students)
+                  3) Admin:  /quan-ly-lich-hoc/lop-thuc-hanh -> .../tao-lop-hoc
+                     (schedule practice lessons on valid weekly class dates)
+- Expected:       Practice classes and practice lessons are linked to enrolled
+                  students and assigned mentors.
+- What to show:   Multi-role coordination between Mentor availability, Student
+                  slot selection, and Admin lesson scheduling.
+
+--------------------------------------------------------------------------------
+Step 8: Mentor Records Practice Attendance (Hours & Kilometers)
+--------------------------------------------------------------------------------
+- Account Role:   Mentor (demo_mentor_1 or demo_mentor_2 / Demo@123456)
+- Route:          /lich-day  ->  /lich-day/diem-danh/:classId
+- Action:         Open a scheduled practice lesson, mark attendance, and record
+                  driving hours and kilometers driven.
+- Expected:       Student progress (totalHour and totalKm) updates and becomes
+                  visible to Admin (/quan-ly-hoc-vien) and the Student
+                  (/khoa-hoc-cua-ban/lich-hoc-thuc-hanh).
+- What to show:   B2 practical training compliance tracking (810 km requirement).
+
+--------------------------------------------------------------------------------
+Step 9: Staff Creates a Theory Examination
+--------------------------------------------------------------------------------
+- Account Role:   Staff (demo_staff_1 / Demo@123456)
+- Route:          /quan-ly-ky-thi/tao-ky-thi
+- Action:         Review the prerequisite checklist, select a course (e.g.,
+                  1201B2), enter a valid Vietnamese exam name (5-32 letters and
+                  spaces), pick a date later than any previous exam for that
+                  course, and click "Tạo kỳ thi".
+- Expected:       New B2 theory exam is created (22 minutes, 35 questions drawn
+                  from the 600-question bank, 3 key/critical questions, minimum
+                  32/35 correct to pass).
+- What to show:   Clear business constraints and standardized B2 exam rules.
+
+--------------------------------------------------------------------------------
+Step 10: Member Takes the Theory Examination & Views Result
+--------------------------------------------------------------------------------
+- Account Role:   Member / Student (demo_member_1 / Demo@123456)
+- Route:          /khoa-hoc-cua-ban/kiem-tra  ->  /khoa-hoc-cua-ban/kiem-tra/bai-lam
+                  ->  /khoa-hoc-cua-ban/kiem-tra/ket-qua
+- Action:         Start the theory exam, answer the 35-question timed test, and
+                  submit (or view pre-seeded historical test attempts in
+                  /khoa-hoc-cua-ban/kiem-tra/ket-qua).
+- Expected:       Score and Pass/Fail status are persisted in dbo.Test and
+                  displayed to both the Student and Admin (/quan-ly-ket-qua).
+- What to show:   Complete learner lifecycle from discovery to exam evaluation.
+
+================================================================================
+SECTION B — TECHNICAL LEAD DEMONSTRATION FLOW
+================================================================================
+
+1. Frontend Architecture & Technologies
+   - React 18 + TypeScript 5 + Vite 4 (Frontend/WebApplication).
+   - State Management: Redux Toolkit slices under src/features/ (courses,
+     classes, exams, invoices, members, mentors, news, staff, students, users).
+   - Routing: React Router v6 in src/App.tsx with role-based route trees
+     (Guest, Admin, Staff, Mentor, Member) and RouteFallbackPage for 403/404.
+   - UI / Styling: Atomic Design folder structure (atoms, molecules, organisms,
+     templates, pages), SCSS + Bootstrap 5 + Tailwind utilities (tw- prefix).
+   - Standardized Modals & Create Forms: Shared AppModal component
+     (src/components/molecules/app-modal/AppModal.tsx), CreatePrerequisitePanel
+     (src/components/molecules/create-prerequisite-panel/), shared modal SCSS
+     (src/app/shared-modal.scss), and pure validation helpers
+     (src/utils/createFormValidation.ts).
+
+2. Backend Architecture & Technologies
+   - ASP.NET Core 6 Web API (Backend/) with layered architecture:
+     Controllers -> Services (business rules & ServiceResult<T>) ->
+     Repositories -> Entity Framework Core 6 (DrivingLicenseContext) ->
+     Microsoft SQL Server.
+   - AutoMapper for Entity <-> DTO mapping; Swagger UI enabled in Development.
+   - Containerized via Backend/Dockerfile (mcr.microsoft.com/dotnet/sdk:6.0 &
+     aspnet:6.0) and root docker-compose.yml.
+
+3. Authentication & Role-Based Access
+   - POST /api/login accepts (username, password) and validates against dbo.User
+     in UserService.Login.
+   - Frontend stores session user in sessionStorage ('loginedUser') and selects
+     the active route tree by roleId:
+       1 = Admin, 2 = Staff, 3 = Mentor, 4 = Member.
+   - Known Security Limitation (Demo Scope): Passwords in the demo database are
+     stored as plain text and compared directly; API endpoints do not enforce
+     JWT Bearer middleware server-side. Suitable for local/demo evaluation only,
+     not hardened for public production without adding JWT + password hashing.
+
+4. Main Business Entities & Database Structure (21 Tables in SQL Server)
+   - Identity & Roles: Role -> User -> { Staff, Mentor, Member }.
+   - Courses & Curriculum: Course -> CourseDetails (6 dated phases per course),
+     CourseContent (reusable phase templates), Curriculum (theory lesson topics).
+   - Classes & Enrollment: Course + Mentor -> Class (isTheoryClass = 1 for
+     theory, 0 for practice with dayOfWeek/shift/limitStudent = 3);
+     Member -> Invoice (confirmed by Staff) -> Student -> ClassStudent -> Lesson.
+   - Examinations: Course + Staff -> Exam; Question (600 official B2 questions);
+     Student + Exam -> Test -> StudentAnswer.
+   - Engagement: News (authored by Staff), FeedBack (linked to ClassStudent).
+
+5. Key Business Workflows & Validation Rules
+   - Course Creation: Admin creates Course + 6 CourseDetails periods + Theory
+     Class Mentor assignment. Each section must fit inside [startDate, endDate]
+     and satisfy sequential date spacing rules.
+   - Atomic Payment Confirmation (InvoiceService.CreateInvoice): Pre-validates
+     Member, Staff, Course, and active Theory Class, then executes Invoice
+     creation, Member.isPaid update, Student creation, ClassStudent enrollment,
+     and Course.numberOfStudents increment inside a single DB transaction.
+   - Theory & Practice Lesson Scheduling (LessonService): Validates course and
+     CourseDetails date boundaries, prevents duplicate dates, and requires at
+     least 1 enrolled ClassStudent before generating per-student Lesson rows.
+   - Mentor Schedule Aggregation (LessonService.GetTeachingScheduleByMentorId):
+     Groups lessons by (Date, ClassId) so both theory classes (shift = NULL)
+     and practice classes appear accurately on /lich-day.
+   - Exam Creation (ExamService.Create): Requires existing Course and Staff,
+     5-32 character Vietnamese name, and examTime strictly greater than the
+     latest existing exam for that course.
+
+6. Known Limitations & Manual Operations (Honest Engineering Notes)
+   - Offline payment confirmation is intentionally manual (Staff clicks confirm
+     at /quan-ly-thanh-vien); no external payment gateway is integrated.
+   - Question Bank Management UI/API: QuestionController.cs currently has no
+     CRUD endpoints; the 600 B2 questions are seeded via SQL script.
+   - News Creation requires a dbo.Staff record (FK_News_Staff); therefore Admin
+     accounts cannot submit News directly and are guided by the UI to use a
+     Staff account.
+   - Auth hardening (BCrypt/PBKDF2 password hashing, JWT Bearer auth, and
+     server-side [Authorize(Roles = ...)] attributes) is documented as a future
+     production-hardening item.
+================================================================================

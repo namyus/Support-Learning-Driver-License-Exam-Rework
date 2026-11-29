@@ -6,6 +6,7 @@ import { useAppDispatch } from '../../../app/store';
 import { addPracticeClassesByMentor } from '../../../features/classes/classesSlice';
 import { fetchMentorByUserId } from '../../../features/mentors/mentorsSlice';
 import type { ApiRejectedPayload } from '../../../features/shared/apiError';
+import CreatePrerequisitePanel from '../../molecules/create-prerequisite-panel/CreatePrerequisitePanel';
 
 interface CheckboxTableState {
   checkboxes: {
@@ -16,6 +17,7 @@ interface CheckboxTableState {
 interface MentorRecord {
   mentorId: number | string;
   fullName?: string;
+  isTeachingPractice?: boolean;
 }
 
 const MentorTeachingRegister: React.FC = () => {
@@ -25,6 +27,8 @@ const MentorTeachingRegister: React.FC = () => {
     : null;
   const userId = user?.userID;
   const [mentor, setMentor] = useState<MentorRecord | null>(null);
+  const [isLoadingMentor, setIsLoadingMentor] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const { courseId } = useParams();
   const [checkboxes, setCheckboxes] = useState<CheckboxTableState['checkboxes']>({
     'sáng-2': false,
@@ -58,10 +62,13 @@ const MentorTeachingRegister: React.FC = () => {
         setMentor({
           mentorId: mentorData.mentorId,
           fullName: mentorData.fullName ?? undefined,
+          isTeachingPractice: Boolean((mentorData as { isTeachingPractice?: boolean }).isTeachingPractice),
         });
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsLoadingMentor(false);
     }
   }, [dispatch, userId]);
 
@@ -87,49 +94,41 @@ const MentorTeachingRegister: React.FC = () => {
   ).length;
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    if (!mentor) {
+      setErrorMessage('Không tìm thấy hồ sơ giáo viên cho tài khoản hiện tại.');
+      return;
+    }
+    if (!courseId) {
+      setErrorMessage('Không xác định được mã khoá học.');
+      return;
+    }
+
     const selectedDays = Object.keys(checkboxes).filter(
       (key) => checkboxes[key]
     );
+    if (selectedDays.length === 0) {
+      setErrorMessage('Vui lòng chọn ít nhất 1 ca dạy thực hành trước khi xác nhận đăng ký.');
+      return;
+    }
 
     const listObjects = selectedDays
       .map((selectedDay) => {
         const [shift, dayOfWeek] = selectedDay.split('-');
-        if (mentor) {
-          return {
-            mentorId: mentor.mentorId,
-            courseId: courseId,
-            dayOfWeek: getDayOfWeekNumber(dayOfWeek),
-            shift: capitalizeFirstLetter(shift),
-            status: true,
-          };
-        }
-        return undefined;
-      })
-      .filter(
-        (
-          item
-        ): item is {
-          mentorId: number | string;
-          courseId: string | undefined;
-          dayOfWeek: number;
-          shift: string;
-          status: boolean;
-        } => item !== undefined
-      );
-
-    const formattedListObjects = listObjects.map(
-      ({ mentorId, courseId, dayOfWeek, shift, status }) => ({
-        mentorId,
-        courseId,
-        dayOfWeek,
-        shift,
-        status,
-      })
-    );
+        return {
+          mentorId: mentor.mentorId,
+          courseId,
+          dayOfWeek: getDayOfWeekNumber(dayOfWeek),
+          shift: capitalizeFirstLetter(shift),
+          status: true,
+        };
+      });
 
     try {
+      setIsSubmitting(true);
+      setErrorMessage(null);
       const response = await dispatch(
-        addPracticeClassesByMentor(formattedListObjects)
+        addPracticeClassesByMentor(listObjects)
       ).unwrap();
       if (response.status !== 200) {
         throw new Error(`HTTP error! Status: ${response.status}`);
@@ -143,6 +142,8 @@ const MentorTeachingRegister: React.FC = () => {
       setErrorMessage(
         apiErr || 'Không thể đăng ký lịch dạy lúc này. Vui lòng kiểm tra và thử lại.'
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -178,6 +179,29 @@ const MentorTeachingRegister: React.FC = () => {
               <h2>Bảng chọn ca dạy trong tuần</h2>
               <p>Nhấn vào từng ô Thứ / Ca học để chọn hoặc bỏ chọn ca giảng dạy.</p>
             </div>
+
+            <CreatePrerequisitePanel
+              title="Điều kiện đăng ký lớp thực hành"
+              items={[
+                {
+                  id: 'mentor-profile',
+                  label: 'Hồ sơ giáo viên hợp lệ',
+                  status: isLoadingMentor ? 'info' : mentor ? 'ready' : 'missing',
+                  detail: mentor
+                    ? `Giảng viên #${mentor.mentorId}${mentor.fullName ? ` — ${mentor.fullName}` : ''}.`
+                    : 'Không tìm thấy hồ sơ giáo viên cho tài khoản hiện tại.',
+                },
+                {
+                  id: 'mentor-shifts',
+                  label: 'Chọn ít nhất 1 ca dạy (Thứ hai – Thứ sáu, Sáng/Chiều)',
+                  status: selectedCount > 0 ? 'ready' : 'info',
+                  detail:
+                    selectedCount > 0
+                      ? `Đã chọn ${selectedCount} ca dạy cho khoá ${courseId}.`
+                      : 'Hệ thống không cho phép đăng ký trùng ca đã tồn tại của bạn trong cùng khoá học.',
+                },
+              ]}
+            />
 
             {errorMessage && (
               <p className="mentor-register-error" role="alert">
@@ -307,6 +331,7 @@ const MentorTeachingRegister: React.FC = () => {
                 <button
                   type="button"
                   className="mentor-cancel-button"
+                  disabled={isSubmitting}
                   onClick={() => window.history.back()}
                 >
                   Hủy
@@ -315,8 +340,9 @@ const MentorTeachingRegister: React.FC = () => {
                   onClick={() => void handleSubmit()}
                   className="submit-button"
                   type="button"
+                  disabled={isSubmitting || isLoadingMentor || !mentor || selectedCount === 0}
                 >
-                  Xác nhận đăng ký
+                  {isSubmitting ? 'Đang đăng ký...' : 'Xác nhận đăng ký'}
                 </button>
               </div>
             </form>

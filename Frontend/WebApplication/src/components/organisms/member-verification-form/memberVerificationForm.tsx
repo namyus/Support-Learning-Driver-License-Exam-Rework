@@ -9,6 +9,11 @@ import {
 } from '../../../features/members/membersSlice';
 import type { CreateMemberPayload } from '../../../features/members/membersTypes';
 import type { ApiRejectedPayload } from '../../../features/shared/apiError';
+import CreatePrerequisitePanel from '../../molecules/create-prerequisite-panel/CreatePrerequisitePanel';
+import {
+  formatActionableApiError,
+  validateMemberVerificationInput,
+} from '../../../utils/createFormValidation';
 
 interface StoredUser {
   userID?: number | string;
@@ -48,6 +53,8 @@ function VerificationForm() {
   const user = readStoredUser();
   const userId = user?.userID ?? null;
   const [member, setMember] = useState<unknown>();
+  const [hasExistingMember, setHasExistingMember] = useState(false);
+  const [isCheckingMember, setIsCheckingMember] = useState(true);
   const { courseName } = useParams();
   const courseID = readStoredCourseId();
   const [error, setError] = useState('');
@@ -72,75 +79,45 @@ function VerificationForm() {
   });
 
   const navigate = useNavigate();
-  const requiredFields: Array<keyof VerificationInputData> = [
-    'fullName',
-    'dob',
-    'phone',
-    'email',
-    'nationality',
-    'temporaryAddress',
-    'residenceAddress',
-    'identityCardNumber',
-    'cardProvidedDate',
-    'cardProvidedLocation',
-    'nation',
-  ];
-  const namePattern = /^[\p{L} ]{5,32}$/u;
-  const nationalityPattern = /^[\p{L} ]{2,32}$/u;
-  const nationPattern = /^[\p{L} ]{2,32}$/u;
-  const phonePattern = /^0\d{9}$/;
-  const cccdPattern = /^0\d{11}$/;
 
   const createMember = async () => {
+    if (isSubmitting) return;
     setError('');
+    if (hasExistingMember) {
+      setError(
+        'Tài khoản của bạn đã có hồ sơ đăng ký khoá học trước đó. Vui lòng kiểm tra trạng thái tại mục "Khoá học của bạn".'
+      );
+      return;
+    }
+
+    const validationError = validateMemberVerificationInput({
+      courseId: inputData.courseId,
+      userId: inputData.userId,
+      fullName: inputData.fullName,
+      dob: inputData.dob,
+      phone: inputData.phone,
+      email: inputData.email,
+      nationality: inputData.nationality,
+      nation: inputData.nation,
+      temporaryAddress: inputData.temporaryAddress,
+      residenceAddress: inputData.residenceAddress,
+      identityCardNumber: inputData.identityCardNumber,
+      cardProvidedDate: inputData.cardProvidedDate,
+      cardProvidedLocation: inputData.cardProvidedLocation,
+    });
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
     try {
-      const dobDate = new Date(inputData.dob);
-      const currentDate = new Date();
-      const age = currentDate.getFullYear() - dobDate.getFullYear();
-      const missingFields = requiredFields.filter((field) => !inputData[field]);
-
-      if (missingFields.length > 0) {
-        setError('Vui lòng điền đầy đủ thông tin!');
-        return;
-      }
-
-      if (!namePattern.test(inputData.fullName)) {
-        setError('Họ và tên không hợp lệ!');
-        return;
-      } else if (age < 18) {
-        setError('Bạn chưa đủ 18 tuổi!');
-        return;
-      } else if (!phonePattern.test(inputData.phone)) {
-        setError('Số điện thoại không hợp lệ!');
-        return;
-      } else if (!nationalityPattern.test(inputData.nationality)) {
-        setError('Quốc tịch không hợp lệ!');
-        return;
-      } else if (!nationPattern.test(inputData.nation)) {
-        setError('Dân tộc không hợp lệ!');
-        return;
-      } else if (
-        inputData.residenceAddress === '' ||
-        inputData.residenceAddress === null
-      ) {
-        setError('Địa chỉ không hợp lệ!');
-        return;
-      } else if (!cccdPattern.test(inputData.identityCardNumber)) {
-        setError('Số CMND/CCCD không hợp lệ!');
-        return;
-      } else if (
-        inputData.cardProvidedLocation === '' ||
-        inputData.cardProvidedLocation === null
-      ) {
-        setError('Địa chỉ cung cấp CMND/CCCD không hợp lệ!');
-        return;
-      }
-
       setIsSubmitting(true);
       const createdMember = await dispatch(createMemberThunk(inputData)).unwrap();
       setMember(createdMember);
       sessionStorage.setItem('loginedMember', JSON.stringify(createdMember));
-      toast.success(`Bạn đã đăng ký khoá học ${courseName} thành công`);
+      toast.success(
+        `Đăng ký khoá học ${courseName ?? ''} thành công! Vui lòng hoàn tất học phí tại trung tâm để Nhân viên xác nhận nhập học.`
+      );
       localStorage.removeItem('courseID');
       navigate('/khoa-hoc-cua-ban');
       window.scroll({
@@ -150,9 +127,10 @@ function VerificationForm() {
     } catch (err) {
       const rejected = err as ApiRejectedPayload | undefined;
       setError(
-        rejected?.error ||
-          rejected?.message ||
-          'Đăng ký khóa học thất bại. Vui lòng thử lại.'
+        formatActionableApiError(
+          rejected?.error || rejected?.message,
+          'Không thể gửi hồ sơ đăng ký khoá học lúc này. Vui lòng kiểm tra lại số điện thoại, CCCD và thử lại.'
+        )
       );
     } finally {
       setIsSubmitting(false);
@@ -170,15 +148,20 @@ function VerificationForm() {
 
   useEffect(() => {
     if (userId == null) {
+      setIsCheckingMember(false);
       return;
     }
     const fetchData = async () => {
       try {
         const data = await dispatch(fetchMemberByUserIdQuery(userId)).unwrap();
-        console.log(data);
-        sessionStorage.setItem('loginedMember', JSON.stringify(data));
+        if (data) {
+          setHasExistingMember(true);
+          sessionStorage.setItem('loginedMember', JSON.stringify(data));
+        }
       } catch {
-        // Handle any errors that occur during the API request
+        setHasExistingMember(false);
+      } finally {
+        setIsCheckingMember(false);
       }
     };
     void fetchData();
@@ -227,6 +210,42 @@ function VerificationForm() {
           điền đầy đủ và chính xác!
         </p>
       </div>
+
+      <CreatePrerequisitePanel
+        title="Điều kiện hoàn tất hồ sơ đăng ký khoá học B2"
+        items={[
+          {
+            id: 'mv-course',
+            label: 'Đã chọn khoá học cần đăng ký',
+            status: courseID ? 'ready' : 'missing',
+            detail: courseID
+              ? `Khoá học đang chọn: ${courseName || courseID} (Mã: ${courseID}).`
+              : 'Chưa có khoá học nào được chọn trong phiên làm việc. Vui lòng quay lại danh sách khoá học.',
+          },
+          {
+            id: 'mv-existing',
+            label: 'Mỗi tài khoản chỉ tạo 1 hồ sơ đăng ký khoá học',
+            status: isCheckingMember ? 'info' : hasExistingMember ? 'missing' : 'ready',
+            detail: hasExistingMember
+              ? 'Tài khoản này đã có hồ sơ đăng ký trước đó nên không thể đăng ký thêm.'
+              : 'Tài khoản chưa có hồ sơ đăng ký và đủ điều kiện nộp hồ sơ mới.',
+          },
+          {
+            id: 'mv-rules',
+            label: 'Yêu cầu độ tuổi, CCCD & bước xác nhận học phí',
+            status: 'info',
+            detail:
+              'Học viên phải đủ 18 tuổi trở lên, nhập CCCD 12 chữ số bắt đầu bằng 0 và số điện thoại 10 chữ số chưa trùng lặp. Sau khi gửi hồ sơ, Nhân viên (Staff) sẽ xác nhận thanh toán học phí trực tiếp tại trung tâm.',
+          },
+        ]}
+        nextStepLink={
+          hasExistingMember
+            ? { to: '/khoa-hoc-cua-ban', label: 'Xem hồ sơ tại Khoá học của bạn' }
+            : !courseID
+              ? { to: '/#course-section', label: 'Quay lại danh sách khoá học để chọn khoá học' }
+              : undefined
+        }
+      />
 
       {error && (
         <div className="mh-verification-alert" role="alert" aria-live="assertive">
@@ -508,9 +527,9 @@ function VerificationForm() {
               <button
                 type="submit"
                 className="cont-button mh-submit-btn"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isCheckingMember || !courseID || hasExistingMember}
               >
-                {isSubmitting ? 'Đang xử lý...' : 'Tiếp tục'}
+                {isSubmitting ? 'Đang gửi hồ sơ...' : 'Xác nhận đăng ký'}
               </button>
             </div>
           </form>

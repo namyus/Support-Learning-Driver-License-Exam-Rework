@@ -9,6 +9,7 @@ import {
   selectStudentsList,
 } from '../../../features/students/studentsSlice';
 import type { StudentRecord } from '../../../features/students/studentsTypes';
+import AppModal from '../../molecules/app-modal/AppModal';
 
 function StudentTable() {
   const dispatch = useAppDispatch();
@@ -341,76 +342,47 @@ function StudentTable() {
         </form>
       </div>
 
-      {selectedStudent && (
-        <div
-          className="student-detail-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="student-detail-modal-title"
-          onClick={() => setSelectedStudent(null)}
-        >
-          <div
-            className="student-detail-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="student-detail-modal__header">
-              <div>
-                <h2 id="student-detail-modal-title">
-                  Tiến độ học viên #{selectedStudent.studentId}
-                </h2>
-                <p>{selectedStudent.fullName}</p>
-              </div>
-              <button
-                type="button"
-                className="student-detail-modal__close"
-                aria-label="Đóng chi tiết học viên"
-                onClick={() => setSelectedStudent(null)}
-              >
-                ×
-              </button>
+      <AppModal
+        show={Boolean(selectedStudent)}
+        onHide={() => setSelectedStudent(null)}
+        title={selectedStudent ? `Tiến độ học viên #${selectedStudent.studentId}` : ''}
+        subtitle={selectedStudent?.fullName}
+        titleId="student-detail-modal-title"
+        size="md"
+        staticBackdrop={false}
+        cancelLabel="Đóng"
+      >
+        {selectedStudent && (
+          <div className="app-modal-detail-grid">
+            <div className="app-modal-detail-item">
+              <span>Mã học viên</span>
+              <strong>{selectedStudent.studentId}</strong>
             </div>
-            <div className="student-detail-modal__body">
-              <div className="student-detail-grid">
-                <div className="student-detail-item">
-                  <span>Mã học viên</span>
-                  <strong>{selectedStudent.studentId}</strong>
-                </div>
-                <div className="student-detail-item">
-                  <span>Mã thành viên</span>
-                  <strong>
-                    {selectedStudent.memberId ? `#${selectedStudent.memberId}` : '—'}
-                  </strong>
-                </div>
-                <div className="student-detail-item">
-                  <span>Họ và tên</span>
-                  <strong>{selectedStudent.fullName || '—'}</strong>
-                </div>
-                <div className="student-detail-item">
-                  <span>Khoá học</span>
-                  <strong>{selectedStudent.courseId || '—'}</strong>
-                </div>
-                <div className="student-detail-item">
-                  <span>Tổng số giờ đã học</span>
-                  <strong>{selectedStudent.totalHour ?? 0} giờ</strong>
-                </div>
-                <div className="student-detail-item">
-                  <span>Tổng quãng đường thực hành</span>
-                  <strong>{selectedStudent.totalKm ?? 0} km</strong>
-                </div>
-              </div>
+            <div className="app-modal-detail-item">
+              <span>Mã thành viên</span>
+              <strong>
+                {selectedStudent.memberId ? `#${selectedStudent.memberId}` : '—'}
+              </strong>
             </div>
-            <div className="student-detail-modal__footer">
-              <button
-                type="button"
-                className="admin-btn admin-btn--secondary"
-                onClick={() => setSelectedStudent(null)}
-              >
-                Đóng
-              </button>
+            <div className="app-modal-detail-item">
+              <span>Họ và tên</span>
+              <strong>{selectedStudent.fullName || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Khoá học</span>
+              <strong>{selectedStudent.courseId || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Tổng số giờ đã học</span>
+              <strong>{selectedStudent.totalHour ?? 0} giờ</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Tổng quãng đường thực hành</span>
+              <strong>{selectedStudent.totalKm ?? 0} km</strong>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AppModal>
     </div>
   );
 }

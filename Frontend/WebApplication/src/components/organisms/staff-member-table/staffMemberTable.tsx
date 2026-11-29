@@ -2,9 +2,8 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import './staff-member-table.scss'
 import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
-import Modal from 'react-bootstrap/Modal';
-import Button from 'react-bootstrap/esm/Button';
 import VNnum2words from 'vn-num2words';
+import AppModal from '../../molecules/app-modal/AppModal';
 import { useAppDispatch, useAppSelector } from '../../../app/store';
 import { fetchCourseById } from '../../../features/courses/coursesSlice';
 import { createInvoice } from '../../../features/invoices/invoicesSlice';
@@ -202,18 +201,51 @@ function MemberTable() {
         </footer>
       </section>
 
-      <Modal show={show} onHide={() => { if (!isSubmittingPayment) handleClose(); }} backdrop="static" keyboard={!isSubmittingPayment} centered size="lg" backdropClassName="backdrop">
-        <Modal.Header closeButton={!isSubmittingPayment}><Modal.Title><h1 className="tw-text-center">Xác nhận thanh toán</h1></Modal.Title></Modal.Header>
-        <Modal.Body>
-          <div className="course-information-container"><div className="course-information-title"><h3></h3></div>
-            {specificMember && staff && specificCourse ? <div><ul className="tw-flex tw-flex-col tw-gap-2 tw-text-lg">
-              <li><label htmlFor="member-name">Học viên: {specificMember.fullName}<input type="text" value={specificMember.memberID} hidden readOnly /></label></li>
-              <li><label htmlFor="staff-name">Nhân viên xác nhận: {staff.fullName}</label></li><li><label htmlFor="course-study">Khóa học: {specificCourse.courseId}</label></li><li><label htmlFor="invoice-date">Ngày thanh toán: {invoiceDate}</label></li><li><label htmlFor="course-fee">Học phí: {specificCourse.courseFee.toLocaleString()}VNĐ</label></li><li><label htmlFor="fee-words">Thành tiền: {capitalizeFirstLetter(VNnum2words(specificCourse.courseFee) + 'đồng')}</label></li>
-            </ul></div> : null}
+      <AppModal
+        show={show}
+        onHide={handleClose}
+        title="Xác nhận thanh toán học phí"
+        subtitle="Hệ thống sẽ lập hoá đơn, cấp mã học viên và tự động xếp vào lớp lý thuyết của khoá học."
+        size="md"
+        isBusy={isSubmittingPayment}
+        cancelLabel="Đóng"
+        confirmLabel="Xác nhận thanh toán"
+        confirmDisabled={!specificInfoLoaded || !staff || !specificMember || !specificCourse}
+        onConfirm={() => void updateMemberIsPaidAndFetchData()}
+      >
+        {specificMember && staff && specificCourse ? (
+          <div className="app-modal-detail-grid">
+            <div className="app-modal-detail-item">
+              <span>Học viên</span>
+              <strong>
+                {specificMember.fullName} (#{specificMember.memberID})
+              </strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Nhân viên xác nhận</span>
+              <strong>{staff.fullName}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Khoá học</span>
+              <strong>{specificCourse.courseId}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Ngày thanh toán</span>
+              <strong>{invoiceDate}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Học phí</span>
+              <strong>{specificCourse.courseFee.toLocaleString()} VNĐ</strong>
+            </div>
+            <div className="app-modal-detail-item app-modal-detail-item--full">
+              <span>Thành tiền bằng chữ</span>
+              <strong>{capitalizeFirstLetter(VNnum2words(specificCourse.courseFee) + ' đồng')}</strong>
+            </div>
           </div>
-        </Modal.Body>
-        <Modal.Footer><Button variant="secondary" disabled={isSubmittingPayment} onClick={handleClose}>Đóng</Button><Button className="btn" disabled={isSubmittingPayment || !specificInfoLoaded || !staff} onClick={() => void updateMemberIsPaidAndFetchData()}>{isSubmittingPayment ? 'Đang xử lý...' : 'Xác nhận'}</Button></Modal.Footer>
-      </Modal>
+        ) : (
+          <p className="text-muted mb-0">Đang tải thông tin thanh toán...</p>
+        )}
+      </AppModal>
     </div>
   )
 }

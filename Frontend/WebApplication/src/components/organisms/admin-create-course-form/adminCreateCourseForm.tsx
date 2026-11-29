@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import './admin-create-course-form.scss';
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import { Button, Modal } from "react-bootstrap";
+import { Button } from "react-bootstrap";
 import {
   BsArrowLeft,
   BsCalendarRange,
@@ -28,6 +28,9 @@ import {
 } from "../../../features/courses/courseScheduleValidation";
 import type { ApiRejectedPayload } from "../../../features/courses/coursesTypes";
 import { fetchTheoryMentors } from "../../../features/mentors/mentorsSlice";
+import AppModal from "../../molecules/app-modal/AppModal";
+import CreatePrerequisitePanel from "../../molecules/create-prerequisite-panel/CreatePrerequisitePanel";
+import { formatActionableApiError } from "../../../utils/createFormValidation";
 
 interface MentorOption {
   mentorId: string;
@@ -532,12 +535,22 @@ export function CreateCourseDetail() {
   });
 
   const [show, setShow] = useState(false);
+  const [contentModalError, setContentModalError] = useState<string | null>(null);
+  const [isAddingContent, setIsAddingContent] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
 
-  const handleClose = () => setShow(false);
-  const handleShow = () => setShow(true);
+  const handleClose = () => {
+    if (!isAddingContent) {
+      setShow(false);
+      setContentModalError(null);
+    }
+  };
+  const handleShow = () => {
+    setContentModalError(null);
+    setShow(true);
+  };
 
   const scheduleValidation = useMemo(
     () =>
@@ -587,14 +600,21 @@ export function CreateCourseDetail() {
       return;
     }
     try {
+      setIsAddingContent(true);
+      setContentModalError(null);
       await dispatch(addCourseContent(courseContentInput)).unwrap();
-      handleClose();
+      setShow(false);
       setCourseContenInput({ courseContent1: "" });
       toast.success("Thêm nội dung thành công");
       await getCourseContent();
     } catch (err) {
-      const msg = getApiErrorMessage(err, "Không thể thêm nội dung khoá học.");
-      setError(msg);
+      const msg = formatActionableApiError(
+        getApiErrorMessage(err, ""),
+        "Không thể thêm danh mục nội dung khoá học. Vui lòng kiểm tra lại tên nội dung và thử lại."
+      );
+      setContentModalError(msg);
+    } finally {
+      setIsAddingContent(false);
     }
   };
 
@@ -651,9 +671,9 @@ export function CreateCourseDetail() {
       }
     } catch (err) {
       setShowConfirmModal(false);
-      const msg = getApiErrorMessage(
-        err,
-        "Không thể tạo khoá học. Vui lòng kiểm tra lại dữ liệu."
+      const msg = formatActionableApiError(
+        getApiErrorMessage(err, ""),
+        "Không thể tạo khoá học và lịch chi tiết. Vui lòng kiểm tra lại mã khoá học, giáo viên lý thuyết và khung ngày các học phần rồi thử lại."
       );
       setError(msg);
     } finally {
@@ -706,6 +726,38 @@ export function CreateCourseDetail() {
         </div>
 
         <div className="create-course-form">
+          <CreatePrerequisitePanel
+            title="Điều kiện hoàn tất Bước 2 — Lịch đào tạo chi tiết"
+            items={[
+              {
+                id: "cd-step1",
+                label: "Đã hoàn thành Bước 1 (thông tin khoá học & thời gian tổng)",
+                status: courseId && course.startDate && course.endDate ? "ready" : "missing",
+                detail:
+                  courseId && course.startDate && course.endDate
+                    ? `Khoá ${course.name || courseId} (${formatDate(course.startDate)} – ${formatDate(course.endDate)}).`
+                    : "Chưa có dữ liệu khoá học từ Bước 1. Vui lòng quay lại Bước 1 để nhập thông tin khoá học trước.",
+              },
+              {
+                id: "cd-contents",
+                label: "Có danh mục nội dung đào tạo (CourseContent) khả dụng",
+                status: courseContent.length > 0 ? "ready" : "info",
+                detail:
+                  courseContent.length > 0
+                    ? `Hiện có ${courseContent.length} danh mục nội dung. Bạn có thể bấm "Thêm loại nội dung" nếu cần bổ sung.`
+                    : "Chưa tải được danh mục nội dung. Bạn có thể thêm mới bằng nút 'Thêm loại nội dung'.",
+              },
+            ]}
+            nextStepLink={
+              !courseId || !course.startDate || !course.endDate
+                ? {
+                    to: "/quan-ly-khoa-hoc/tao-khoa-hoc",
+                    label: "Quay lại Bước 1 — Tạo khoá học",
+                  }
+                : undefined
+            }
+          />
+
           {course && course.startDate && course.endDate && (
             <div className="admin-course-period-banner">
               <BsCalendarRange aria-hidden="true" />
@@ -977,6 +1029,7 @@ export function CreateCourseDetail() {
                 <button
                   className="btn btn-primary admin-btn-submit"
                   type="submit"
+                  disabled={!courseId || !course.startDate || !course.endDate || isSubmitting}
                 >
                   Xem lại &amp; Tạo khoá học
                 </button>
@@ -986,155 +1039,124 @@ export function CreateCourseDetail() {
         </div>
       </div>
 
-      <Modal
+      <AppModal
         show={show}
         onHide={handleClose}
-        backdrop="static"
-        keyboard={true}
-        backdropClassName="backdrop"
-        dialogClassName="admin-course-detail-modal"
-        centered
-        size="lg"
+        title="Thêm danh mục nội dung đào tạo"
+        subtitle="Danh mục mới sẽ xuất hiện ngay trong danh sách chọn học phần."
+        size="md"
+        isBusy={isAddingContent}
+        errorMessage={contentModalError}
+        cancelLabel="Đóng"
+        confirmLabel="Thêm danh mục"
+        onConfirm={() => void handleAddCourseContent()}
       >
-        <Modal.Header closeButton>
-          <Modal.Title>Thêm danh mục nội dung đào tạo</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <div className="courseContentAdd">
-            <label htmlFor="newCourseContentInput" className="col-form-label">
-              Tên nội dung đào tạo:
-            </label>
-            <input
-              id="newCourseContentInput"
-              type="text"
-              className="form-control"
-              placeholder="Nhập tên nội dung học phần..."
-              value={courseContentInput.courseContent1}
-              onChange={(e) =>
-                setCourseContenInput({
-                  ...courseContentInput,
-                  courseContent1: e.target.value,
-                })
-              }
-            />
-          </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button variant="secondary" onClick={handleClose}>
-            Đóng
-          </Button>
-          <Button
-            className="btn btn-primary"
-            onClick={() => void handleAddCourseContent()}
-          >
-            Thêm
-          </Button>
-        </Modal.Footer>
-      </Modal>
-      <Modal
+        <div className="courseContentAdd">
+          <label htmlFor="newCourseContentInput" className="col-form-label">
+            Tên nội dung đào tạo <span className="required-asterisk">*</span>
+          </label>
+          <input
+            id="newCourseContentInput"
+            type="text"
+            className="form-control"
+            placeholder="Nhập tên nội dung học phần..."
+            value={courseContentInput.courseContent1}
+            disabled={isAddingContent}
+            onChange={(e) => {
+              setCourseContenInput({
+                ...courseContentInput,
+                courseContent1: e.target.value,
+              });
+              if (contentModalError) setContentModalError(null);
+            }}
+          />
+        </div>
+      </AppModal>
+
+      <AppModal
         show={showConfirmModal}
-        onHide={() => {
-          if (!isSubmitting) setShowConfirmModal(false);
-        }}
-        backdrop="static"
-        keyboard={!isSubmitting}
-        backdropClassName="backdrop"
-        dialogClassName="admin-course-confirm-modal"
-        centered
+        onHide={() => setShowConfirmModal(false)}
+        title="Xác nhận lịch đào tạo & tạo khoá học"
+        subtitle="Kiểm tra toàn bộ học phần trước khi hệ thống khởi tạo khoá học mới."
         size="lg"
+        isBusy={isSubmitting}
+        dialogClassName="admin-course-confirm-modal"
+        cancelLabel="Quay lại chỉnh sửa"
+        confirmLabel="Xác nhận tạo khoá học"
+        confirmDisabled={!scheduleValidation.isValid}
+        onConfirm={() => void handleConfirmCreateCourse()}
       >
-        <Modal.Header closeButton={!isSubmitting}>
-          <Modal.Title>Xác nhận lịch đào tạo &amp; tạo khoá học</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <div className="admin-confirm-summary">
-            <div className="admin-confirm-summary__course">
-              <div>
-                <strong>Khoá học:</strong> {course.name || "—"} (
-                {course.courseId || "—"})
-              </div>
-              <div>
-                <strong>Thời gian tổng:</strong>{" "}
-                {formatDate(course.startDate)} – {formatDate(course.endDate)}
-              </div>
+        <div className="admin-confirm-summary">
+          <div className="admin-confirm-summary__course">
+            <div>
+              <strong>Khoá học:</strong> {course.name || "—"} (
+              {course.courseId || "—"})
             </div>
-
-            {!scheduleValidation.isValid && (
-              <div className="admin-confirm-summary__alert" role="alert">
-                <BsExclamationCircle aria-hidden="true" />
-                <span>
-                  Lịch học chưa hợp lệ. Vui lòng đóng hộp thoại và sửa các học
-                  phần được đánh dấu lỗi trước khi xác nhận.
-                </span>
-              </div>
-            )}
-
-            <div className="admin-confirm-summary__list">
-              {scheduleValidation.sections.map((section) => {
-                const row = inputData[section.index];
-                return (
-                  <div
-                    key={section.index}
-                    className={`admin-confirm-row ${
-                      section.isValid
-                        ? "admin-confirm-row--valid"
-                        : "admin-confirm-row--invalid"
-                    }`}
-                  >
-                    <div className="admin-confirm-row__top">
-                      <span className="admin-confirm-row__title">
-                        Học phần {section.index + 1}:{" "}
-                        <strong>
-                          {section.contentName || "Chưa chọn nội dung"}
-                        </strong>
-                      </span>
-                      <span
-                        className={`admin-confirm-row__badge ${
-                          section.isValid
-                            ? "admin-confirm-row__badge--valid"
-                            : "admin-confirm-row__badge--invalid"
-                        }`}
-                      >
-                        {section.isValid ? "Hợp lệ" : "Không hợp lệ"}
-                      </span>
-                    </div>
-                    <div className="admin-confirm-row__dates">
-                      {formatYMDToVN(row.courseTimeStart)} –{" "}
-                      {formatYMDToVN(row.courseTimeEnd)}
-                      {section.durationDays !== null
-                        ? ` (${section.durationDays} ngày)`
-                        : ""}
-                    </div>
-                    {!section.isValid && section.errors.length > 0 && (
-                      <ul className="admin-confirm-row__errors">
-                        {section.errors.map((errMsg, errIdx) => (
-                          <li key={errIdx}>{errMsg}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })}
+            <div>
+              <strong>Thời gian tổng:</strong>{" "}
+              {formatDate(course.startDate)} – {formatDate(course.endDate)}
             </div>
           </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="secondary"
-            disabled={isSubmitting}
-            onClick={() => setShowConfirmModal(false)}
-          >
-            Quay lại chỉnh sửa
-          </Button>
-          <Button
-            className="btn btn-primary"
-            disabled={!scheduleValidation.isValid || isSubmitting}
-            onClick={() => void handleConfirmCreateCourse()}
-          >
-            {isSubmitting ? "Đang tạo khoá học..." : "Xác nhận tạo khoá học"}
-          </Button>
-        </Modal.Footer>
-      </Modal>
+
+          {!scheduleValidation.isValid && (
+            <div className="admin-confirm-summary__alert" role="alert">
+              <BsExclamationCircle aria-hidden="true" />
+              <span>
+                Lịch học chưa hợp lệ. Vui lòng đóng hộp thoại và sửa các học
+                phần được đánh dấu lỗi trước khi xác nhận.
+              </span>
+            </div>
+          )}
+
+          <div className="admin-confirm-summary__list">
+            {scheduleValidation.sections.map((section) => {
+              const row = inputData[section.index];
+              return (
+                <div
+                  key={section.index}
+                  className={`admin-confirm-row ${
+                    section.isValid
+                      ? "admin-confirm-row--valid"
+                      : "admin-confirm-row--invalid"
+                  }`}
+                >
+                  <div className="admin-confirm-row__top">
+                    <span className="admin-confirm-row__title">
+                      Học phần {section.index + 1}:{" "}
+                      <strong>
+                        {section.contentName || "Chưa chọn nội dung"}
+                      </strong>
+                    </span>
+                    <span
+                      className={`admin-confirm-row__badge ${
+                        section.isValid
+                          ? "admin-confirm-row__badge--valid"
+                          : "admin-confirm-row__badge--invalid"
+                      }`}
+                    >
+                      {section.isValid ? "Hợp lệ" : "Không hợp lệ"}
+                    </span>
+                  </div>
+                  <div className="admin-confirm-row__dates">
+                    {formatYMDToVN(row.courseTimeStart)} –{" "}
+                    {formatYMDToVN(row.courseTimeEnd)}
+                    {section.durationDays !== null
+                      ? ` (${section.durationDays} ngày)`
+                      : ""}
+                  </div>
+                  {!section.isValid && section.errors.length > 0 && (
+                    <ul className="admin-confirm-row__errors">
+                      {section.errors.map((errMsg, errIdx) => (
+                        <li key={errIdx}>{errMsg}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </AppModal>
     </div>
   );
 }

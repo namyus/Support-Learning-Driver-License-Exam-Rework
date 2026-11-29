@@ -6,6 +6,7 @@ import { useAppDispatch } from '../../../app/store';
 import { createStaff as createStaffThunk } from '../../../features/staff/staffSlice';
 import type { CreateStaffPayload } from '../../../features/staff/staffTypes';
 import type { ApiRejectedPayload } from '../../../features/shared/apiError';
+import CreatePrerequisitePanel from '../../molecules/create-prerequisite-panel/CreatePrerequisitePanel';
 
 function CreateStaffForm() {
   const dispatch = useAppDispatch();
@@ -85,6 +86,18 @@ function CreateStaffForm() {
       </div>
 
       <div className="create-staff-form">
+        <CreatePrerequisitePanel
+          title="Điều kiện tạo tài khoản nhân viên"
+          items={[
+            {
+              id: 'staff-required',
+              label: 'Điền đầy đủ 5 trường thông tin bắt buộc có dấu *',
+              status: 'info',
+              detail: 'Tên đăng nhập phải là duy nhất. Tài khoản mới sẽ tự động được gán quyền Nhân viên (Staff) để xác nhận thanh toán, quản lý tin tức và tạo kỳ thi.',
+            },
+          ]}
+        />
+
         {error && (
           <div className="staff-form-alert staff-form-alert--error" role="alert">
             {error}

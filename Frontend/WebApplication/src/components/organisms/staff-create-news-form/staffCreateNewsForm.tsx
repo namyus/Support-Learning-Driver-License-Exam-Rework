@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import './staff-create-news-form.scss';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -8,14 +8,22 @@ import { useAppDispatch } from '../../../app/store';
 import { createNews, fetchNewsList } from '../../../features/news/newsSlice';
 import type { ApiRejectedPayload } from '../../../features/shared/apiError';
 import { fetchStaffByUserId } from '../../../features/staff/staffSlice';
+import CreatePrerequisitePanel from '../../molecules/create-prerequisite-panel/CreatePrerequisitePanel';
+import {
+    formatActionableApiError,
+    NEWS_DESCRIPTION_MAX_LENGTH,
+    validateCreateNewsInput,
+} from '../../../utils/createFormValidation';
 
 function CreateNewsForm() {
     const dispatch = useAppDispatch();
-    const user = sessionStorage.getItem('loginedUser') ? JSON.parse(sessionStorage.getItem('loginedUser')) : null;
-    const userID = Number(user.userID);
+    const user = sessionStorage.getItem('loginedUser') ? JSON.parse(sessionStorage.getItem('loginedUser')!) : null;
+    const userID = Number(user?.userID ?? 0);
 
-    const [error, setError] = useState(null);
-    const [staff, setStaff] = useState(null);
+    const [error, setError] = useState<string | null>(null);
+    const [staff, setStaff] = useState<{ staffId?: number | string } | null>(null);
+    const [isLoadingStaff, setIsLoadingStaff] = useState(true);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const [inputData, setInputData] = useState({
         title: '',
         description: '',
@@ -25,11 +33,18 @@ function CreateNewsForm() {
     });
 
     const getStaffByUserID = useCallback(async () => {
+        if (!userID) {
+            setIsLoadingStaff(false);
+            return;
+        }
         try {
             const staffData = await dispatch(fetchStaffByUserId(userID)).unwrap();
             setStaff(staffData);
         } catch (err) {
             console.log(err);
+            setStaff(null);
+        } finally {
+            setIsLoadingStaff(false);
         }
     }, [dispatch, userID]);
 
@@ -48,18 +63,18 @@ function CreateNewsForm() {
     }, [dispatch]);
 
     useEffect(() => {
-        getAllNews();
+        void getAllNews();
     }, [getAllNews]);
 
     useEffect(() => {
-        getStaffByUserID();
+        void getStaffByUserID();
     }, [getStaffByUserID]);
 
     useEffect(() => {
-        if (staff) {
+        if (staff?.staffId) {
             setInputData((prevInputData) => ({
                 ...prevInputData,
-                staffId: staff.staffId, // Set the staffId from the staff state
+                staffId: Number(staff.staffId),
             }));
         }
     }, [staff]);
@@ -67,42 +82,44 @@ function CreateNewsForm() {
     const navigate = useNavigate();
 
     const createNewCourse = async () => {
-        try {
-            if (inputData.description.length > 50) {
-                setError('Mô tả không được dài quá 50 ký tự.');
-                return;
-            }
+        if (isSubmitting) return;
+        const validationError = validateCreateNewsInput({
+            staffId: inputData.staffId,
+            title: inputData.title,
+            description: inputData.description,
+            content: inputData.content,
+        });
+        if (validationError) {
+            setError(validationError);
+            return;
+        }
 
-            await dispatch(createNews(inputData)).unwrap();
-            console.log(inputData);
-            toast.success('Tạo tin tức thành công');
+        try {
+            setIsSubmitting(true);
             setError(null);
+            await dispatch(createNews(inputData)).unwrap();
+            toast.success('Tạo tin tức thành công');
             navigate('/quan-ly-tin-tuc');
         } catch (err) {
             const apiErr = (err as ApiRejectedPayload | null)?.error;
-            if (apiErr) {
-                setError(apiErr);
-            }
+            setError(
+                formatActionableApiError(
+                    apiErr,
+                    'Không thể đăng tin tức lúc này. Vui lòng kiểm tra lại tiêu đề, mô tả tối đa 50 ký tự và nội dung bài viết rồi thử lại.'
+                )
+            );
+        } finally {
+            setIsSubmitting(false);
         }
-    }
+    };
 
-    const handleSubmit = (event) => {
+    const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (validateForm()) {
-            createNewCourse();
-        }
-    }
+        void createNewCourse();
+    };
 
-    const validateForm = () => {
-        if (
-            inputData.title === '' ||
-            inputData.content === ''
-        ) {
-            setError('Vui lòng nhập đủ thông tin.');
-            return false;
-        }
-        return true;
-    }
+    const hasStaffProfile = inputData.staffId > 0;
+    const canSubmit = !isLoadingStaff && hasStaffProfile && !isSubmitting;
 
     return (
         <div className='create-news-container'>
@@ -118,48 +135,99 @@ function CreateNewsForm() {
                 <section className="news-form-card" aria-labelledby="create-news-heading">
                     <div className="news-form-card-heading">
                         <h2 id="create-news-heading">Thông tin tin tức</h2>
-                        <p>Các trường có dấu * là bắt buộc.</p>
+                        <p>Các trường có dấu <span className="required-asterisk">*</span> là bắt buộc.</p>
                     </div>
+
+                    <CreatePrerequisitePanel
+                        title="Điều kiện đăng tin tức"
+                        items={[
+                            {
+                                id: 'staff-profile',
+                                label: 'Tài khoản Nhân viên (Staff) hợp lệ',
+                                status: isLoadingStaff ? 'info' : hasStaffProfile ? 'ready' : 'missing',
+                                detail: hasStaffProfile
+                                    ? `Đã liên kết hồ sơ nhân viên #${inputData.staffId}.`
+                                    : 'Không tìm thấy hồ sơ Staff cho tài khoản hiện tại.',
+                            },
+                            {
+                                id: 'news-fields',
+                                label: 'Yêu cầu dữ liệu bài viết',
+                                status: 'info',
+                                detail: `Tiêu đề và Nội dung là bắt buộc. Mô tả ngắn tối đa ${NEWS_DESCRIPTION_MAX_LENGTH} ký tự.`,
+                            },
+                        ]}
+                    />
+
                     {error && <p className="error-message" role="alert">{error}</p>}
-                    <form onSubmit={handleSubmit}>
+                    <form onSubmit={handleSubmit} noValidate>
                         <div className='news-form-field'>
-                            <label htmlFor="title" className="news-form-label">Tiêu đề <span aria-hidden="true">*</span></label>
+                            <label htmlFor="title" className="news-form-label">Tiêu đề <span className="required-asterisk" aria-hidden="true">*</span></label>
                             <input
                                 type="text"
                                 className="form-control"
                                 id="title"
-                                placeholder="tiêu đề"
+                                placeholder="Nhập tiêu đề tin tức"
                                 name='title'
                                 value={inputData.title}
-                                onChange={e => setInputData({ ...inputData, title: e.target.value })}
+                                disabled={isSubmitting}
+                                required
+                                onChange={e => {
+                                    setInputData({ ...inputData, title: e.target.value });
+                                    if (error) setError(null);
+                                }}
                             />
                         </div>
                         <div className='news-form-field'>
-                            <label htmlFor="description" className="news-form-label">Mô tả</label>
+                            <label htmlFor="description" className="news-form-label">
+                                Mô tả ngắn ({inputData.description.length}/{NEWS_DESCRIPTION_MAX_LENGTH})
+                            </label>
                             <input
                                 type="text"
                                 className="form-control"
                                 id="description"
-                                placeholder="mô tả"
+                                placeholder={`Mô tả ngắn (tối đa ${NEWS_DESCRIPTION_MAX_LENGTH} ký tự)`}
                                 name='description'
+                                maxLength={NEWS_DESCRIPTION_MAX_LENGTH}
                                 value={inputData.description}
-                                onChange={e => setInputData({ ...inputData, description: e.target.value })}
+                                disabled={isSubmitting}
+                                onChange={e => {
+                                    setInputData({ ...inputData, description: e.target.value });
+                                    if (error) setError(null);
+                                }}
                             />
                         </div>
                         <div className='news-form-field news-form-field--content'>
-                            <label htmlFor="content" className="news-form-label">Nội dung <span aria-hidden="true">*</span></label>
+                            <label htmlFor="content" className="news-form-label">Nội dung <span className="required-asterisk" aria-hidden="true">*</span></label>
                             <textarea
                                 className="form-control news-form-textarea"
                                 id="content"
-                                placeholder="nội dung"
+                                placeholder="Nhập nội dung chi tiết bài viết"
                                 name='content'
                                 value={inputData.content}
-                                onChange={e => setInputData({ ...inputData, content: e.target.value })}
+                                disabled={isSubmitting}
+                                required
+                                onChange={e => {
+                                    setInputData({ ...inputData, content: e.target.value });
+                                    if (error) setError(null);
+                                }}
                             />
                         </div>
                         <div className="news-form-actions">
-                            <button className="news-cancel-button" type="button" onClick={() => navigate('/quan-ly-tin-tuc')}>Hủy</button>
-                            <button className="news-submit-button" type="submit">Tạo tin tức</button>
+                            <button
+                                className="news-cancel-button"
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => navigate('/quan-ly-tin-tuc')}
+                            >
+                                Hủy
+                            </button>
+                            <button
+                                className="news-submit-button"
+                                type="submit"
+                                disabled={!canSubmit}
+                            >
+                                {isSubmitting ? 'Đang tạo...' : 'Tạo tin tức'}
+                            </button>
                         </div>
                     </form>
                 </section>

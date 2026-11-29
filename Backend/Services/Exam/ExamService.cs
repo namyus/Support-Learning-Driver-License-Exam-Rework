@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Backend.DTO.Exam;
 using Backend.Repository.CourseRepository;
 using Backend.Repository.ExamRepository;
@@ -67,25 +67,19 @@ namespace Backend.Services.Exam
                     result.IsError = true;
                     result.Payload = -1;
                     result.ErrorMessage = "Không tìm thấy khóa học!";
+                    return result;
                 }
 
                 var exam = await _examRepository.GetAll().Where(e => e.CourseId == examDTO.CourseId)
                     .OrderByDescending(e => e.ExamTime).FirstOrDefaultAsync();
-                if (exam != null)
+                var newExam = _mapper.Map<Backend.DB.Models.Exam>(examDTO);
+                if (exam != null && newExam.ExamTime <= exam.ExamTime)
                 {
-                    var newExam = _mapper.Map<Backend.DB.Models.Exam>(examDTO);
-                    if (newExam.ExamTime < exam.ExamTime )
-                    {
-                        newExam.CreatedTime = DateTime.Now;
-                        await _examRepository.CreateAsync(newExam);
-                    }
-                    else
-                    {
-                        throw new Exception("Thời gian kì thi phải lớn hơn" + exam.ExamTime.ToString());
-                    }
+                    throw new Exception("Thời gian kì thi phải lớn hơn " + exam.ExamTime.ToString());
                 }
-                
-                await _examRepository.CreateAsync(_mapper.Map<Backend.DB.Models.Exam>(examDTO));
+
+                newExam.CreatedTime = DateTime.Now;
+                await _examRepository.CreateAsync(newExam);
             }
             catch(Exception ex)
             {

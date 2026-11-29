@@ -7,6 +7,7 @@ import {
   selectMembersList,
 } from '../../../features/members/membersSlice';
 import type { MemberRecord } from '../../../features/members/membersTypes';
+import AppModal from '../../molecules/app-modal/AppModal';
 
 type PaymentFilter = 'all' | 'paid' | 'unpaid';
 
@@ -350,92 +351,63 @@ function MemberTable() {
         </form>
       </div>
 
-      {selectedMember && (
-        <div
-          className="member-detail-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="member-detail-modal-title"
-          onClick={() => setSelectedMember(null)}
-        >
-          <div
-            className="member-detail-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="member-detail-modal__header">
-              <div>
-                <h2 id="member-detail-modal-title">
-                  Hồ sơ thành viên #{selectedMember.memberID}
-                </h2>
-                <p>{selectedMember.fullName}</p>
-              </div>
-              <button
-                type="button"
-                className="member-detail-modal__close"
-                aria-label="Đóng chi tiết thành viên"
-                onClick={() => setSelectedMember(null)}
-              >
-                ×
-              </button>
+      <AppModal
+        show={Boolean(selectedMember)}
+        onHide={() => setSelectedMember(null)}
+        title={selectedMember ? `Hồ sơ thành viên #${selectedMember.memberID}` : ''}
+        subtitle={selectedMember?.fullName}
+        titleId="member-detail-modal-title"
+        size="md"
+        staticBackdrop={false}
+        cancelLabel="Đóng"
+      >
+        {selectedMember && (
+          <div className="app-modal-detail-grid">
+            <div className="app-modal-detail-item">
+              <span>Mã thành viên</span>
+              <strong>#{selectedMember.memberID}</strong>
             </div>
-            <div className="member-detail-modal__body">
-              <div className="member-detail-grid">
-                <div className="member-detail-item">
-                  <span>Mã thành viên</span>
-                  <strong>#{selectedMember.memberID}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Họ và tên</span>
-                  <strong>{selectedMember.fullName || '—'}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Ngày sinh</span>
-                  <strong>{formatDate(selectedMember.dob)}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Giới tính</span>
-                  <strong>{selectedMember.gender || '—'}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Số điện thoại</span>
-                  <strong>{selectedMember.phone || '—'}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Email</span>
-                  <strong>{selectedMember.email || '—'}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Số CCCD / CMND</span>
-                  <strong>{selectedMember.identityCardNumber || '—'}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Khoá học đăng ký</span>
-                  <strong>{selectedMember.courseId || '—'}</strong>
-                </div>
-                <div className="member-detail-item member-detail-item--full">
-                  <span>Địa chỉ cư trú</span>
-                  <strong>{selectedMember.residenceAddress || '—'}</strong>
-                </div>
-                <div className="member-detail-item">
-                  <span>Trạng thái thanh toán</span>
-                  <strong>
-                    {selectedMember.isPaid ? 'Đã thanh toán' : 'Chưa thanh toán'}
-                  </strong>
-                </div>
-              </div>
+            <div className="app-modal-detail-item">
+              <span>Họ và tên</span>
+              <strong>{selectedMember.fullName || '—'}</strong>
             </div>
-            <div className="member-detail-modal__footer">
-              <button
-                type="button"
-                className="admin-btn admin-btn--secondary"
-                onClick={() => setSelectedMember(null)}
-              >
-                Đóng
-              </button>
+            <div className="app-modal-detail-item">
+              <span>Ngày sinh</span>
+              <strong>{formatDate(selectedMember.dob)}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Giới tính</span>
+              <strong>{selectedMember.gender || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Số điện thoại</span>
+              <strong>{selectedMember.phone || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Email</span>
+              <strong>{selectedMember.email || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Số CCCD / CMND</span>
+              <strong>{selectedMember.identityCardNumber || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Khoá học đăng ký</span>
+              <strong>{selectedMember.courseId || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item app-modal-detail-item--full">
+              <span>Địa chỉ cư trú</span>
+              <strong>{selectedMember.residenceAddress || '—'}</strong>
+            </div>
+            <div className="app-modal-detail-item">
+              <span>Trạng thái thanh toán</span>
+              <strong>
+                {selectedMember.isPaid ? 'Đã thanh toán' : 'Chưa thanh toán'}
+              </strong>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AppModal>
     </div>
   );
 }

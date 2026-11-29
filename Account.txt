@@ -1,0 +1,129 @@
+================================================================================
+FDriving (Support Learning Driver License Exam) — Demo Accounts
+================================================================================
+
+Canonical Database Seed: Others/DrivingLicense_Demo_Database.sql
+Login Route:             /dang-nhap
+Login Identifier Field:  username ONLY — do NOT use email to log in
+                         (verified in Backend/Services/User/UserService.cs -> Login(username, password))
+Password Field:          password (direct string comparison in current demo Backend; demo-only plain-text password)
+Shared Demo Password:    Demo@123456
+
+VERIFICATION STATUS:
+- Seed-Verified:         YES — all usernames, roles, mentor capabilities, course
+                         assignments, and payment states below were verified
+                         directly against Others/DrivingLicense_Demo_Database.sql
+                         (commit 0ffb3a2) and Backend/Services/User/UserService.cs.
+- Live-Login-Verified:   NO (not yet tested against the live Azure SQL / deployed
+                         API in this session; execute the canonical SQL seed
+                         against the target database first).
+- No Azure connection strings, database passwords, API keys, or personal
+  credentials are included in this file.
+
+--------------------------------------------------------------------------------
+1. ADMINISTRATOR (Role ID = 1)
+--------------------------------------------------------------------------------
+Role:         Administrator
+Username:     demo_admin_1
+Password:     Demo@123456
+Full Name:    Quản Trị Viên Demo 1
+Purpose:      Manage courses (/quan-ly-khoa-hoc), create new B2 courses and
+              course schedule details, manage staff & mentors, schedule theory
+              and practice lessons (/quan-ly-lich-hoc), view invoices, reports,
+              and exam results.
+Notes:        Admin accounts do not have a linked dbo.Staff record. Creating
+              News (/quan-ly-tin-tuc/tao-tin-tuc) requires a Staff account
+              (e.g., demo_staff_1) because dbo.News.staffID references dbo.Staff.
+
+--------------------------------------------------------------------------------
+2. STAFF (Role ID = 2)
+--------------------------------------------------------------------------------
+Role:         Staff (Primary Demo Account)
+Username:     demo_staff_1
+Password:     Demo@123456
+Full Name:    Nhân Viên Demo 1 (staffID = 1)
+Purpose:      Review registered members and confirm offline tuition payments
+              (/quan-ly-thanh-vien), inspect exam dossiers, publish news
+              (/quan-ly-tin-tuc), and create theory exams (/quan-ly-ky-thi).
+Notes:        Confirming a member's payment atomically creates the Invoice,
+              Student record, and Theory ClassStudent enrollment.
+
+Additional Seeded Staff Accounts (same password: Demo@123456):
+- demo_staff_2 (staffID = 2)
+- demo_staff_3 (staffID = 3)
+- demo_staff_4 (staffID = 4)
+- demo_staff_5 (staffID = 5)
+
+--------------------------------------------------------------------------------
+3. MENTOR / INSTRUCTOR (Role ID = 3)
+--------------------------------------------------------------------------------
+Role:         Mentor — Theory & Practice (Both)
+Username:     demo_mentor_1
+Password:     Demo@123456
+Full Name:    Giảng Viên Demo 1 (mentorID = 1)
+Capabilities: isTeachingTheory = 1, isTeachingPractice = 1
+Purpose:      Best single mentor account to demonstrate both theory and practice
+              teaching schedules (/lich-day), attendance recording
+              (/lich-day/diem-danh/:classId), and practice shift registration
+              (/danh-sach-khoa-hoc-giao-vien).
+Notes:        Assigned to Theory Class 1 (course 1201B2) and practice classes.
+
+Role:         Mentor — Practice Only
+Username:     demo_mentor_2
+Password:     Demo@123456
+Full Name:    Giảng Viên Demo 2 (mentorID = 2)
+Capabilities: isTeachingTheory = 0, isTeachingPractice = 1
+Purpose:      Demonstrate practice-only mentor schedule, practice shift
+              registration, and practice attendance tracking (hours & km).
+
+Additional Practice-Only Mentor:
+- demo_mentor_3 (mentorID = 3, isTeachingTheory = 0, isTeachingPractice = 1)
+
+Role:         Mentor — Theory Only
+Username:     demo_mentor_4
+Password:     Demo@123456
+Full Name:    Giảng Viên Demo 4 (mentorID = 4)
+Capabilities: isTeachingTheory = 1, isTeachingPractice = 0
+Purpose:      Demonstrate theory-only mentor teaching schedule (/lich-day) and
+              theory attendance once Admin creates theory lessons for courses
+              assigned to mentorID = 4 (e.g., 1202B2, 0102B2, 0202B2).
+
+Additional Theory-Only Mentor:
+- demo_mentor_5 (mentorID = 5, isTeachingTheory = 1, isTeachingPractice = 0)
+
+--------------------------------------------------------------------------------
+4. MEMBER / STUDENT (Role ID = 4)
+--------------------------------------------------------------------------------
+Role:         Member — Already Paid & Enrolled (Active Student)
+Username:     demo_member_1
+Password:     Demo@123456
+Full Name:    Học Viên Demo 1 (memberID = 1, studentID = 1201B2.01)
+Course:       1201B2 (230B2, starts 2026-12-06, ends 2027-03-06)
+Payment:      isPaid = 1 (Invoice #1 created, enrolled in Theory & Practice)
+Purpose:      Immediately demonstrate the Student Portal (/khoa-hoc-cua-ban),
+              theory schedule (/khoa-hoc-cua-ban/lich-hoc-ly-thuyet), practice
+              schedule (/khoa-hoc-cua-ban/lich-hoc-thuc-hanh), theory exam
+              taking (/khoa-hoc-cua-ban/kiem-tra), and past exam results
+              (/khoa-hoc-cua-ban/kiem-tra/ket-qua).
+
+Other Pre-Enrolled Paid Members in Course 1201B2 (password: Demo@123456):
+- demo_member_2 (studentID = 1201B2.02)
+- demo_member_3 (studentID = 1201B2.03)
+- demo_member_26 (studentID = 1201B2.04)
+- demo_member_27 (studentID = 1201B2.05)
+
+Role:         Member — Registered, Unpaid (Ready for Staff Payment Confirmation)
+Username:     demo_member_4
+Password:     Demo@123456
+Full Name:    Học Viên Demo 4 (memberID = 4)
+Course:       1202B2 (231B2, starts 2026-12-16)
+Payment:      isPaid = 0 (0 Invoices, 0 Student record, 0 ClassStudent records)
+Purpose:      Demonstrate the Staff offline payment confirmation workflow at
+              /quan-ly-thanh-vien without needing to create a new registration
+              first.
+
+Other Unpaid Seeded Members Ready for Payment Testing (password: Demo@123456):
+- demo_member_7  (course 1203B2, isPaid = 0)
+- demo_member_10 (course 0101B2, isPaid = 0)
+- demo_member_13 (course 0102B2, isPaid = 0)
+================================================================================

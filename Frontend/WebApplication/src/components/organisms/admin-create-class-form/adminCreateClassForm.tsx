@@ -3,7 +3,7 @@ import './admin-create-class-form.scss';
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
-import { Button, Modal } from "react-bootstrap";
+import { Button } from "react-bootstrap";
 import {
   BsArrowLeft,
   BsCalendarRange,
@@ -24,6 +24,13 @@ import {
   fetchCourseList,
 } from "../../../features/courses/coursesSlice";
 import type { ApiRejectedPayload } from "../../../features/shared/apiError";
+import AppModal from "../../molecules/app-modal/AppModal";
+import CreatePrerequisitePanel from "../../molecules/create-prerequisite-panel/CreatePrerequisitePanel";
+import {
+  formatActionableApiError,
+  validatePracticeLessonsInput,
+  validateTheoryLessonsInput,
+} from "../../../utils/createFormValidation";
 
 interface CourseDetailPeriod {
   courseDetailsId?: number | string;
@@ -98,8 +105,19 @@ function CreateTheoryLesson() {
   });
 
   const [show, setShow] = useState(false);
-  const handleClose = () => setShow(false);
-  const handleShow = () => setShow(true);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [isAddingCurriculum, setIsAddingCurriculum] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const handleClose = () => {
+    if (!isAddingCurriculum) {
+      setShow(false);
+      setModalError(null);
+    }
+  };
+  const handleShow = () => {
+    setModalError(null);
+    setShow(true);
+  };
 
   const [inputData, setInputData] = useState<TheoryLessonRow[]>([{}]);
 
@@ -148,26 +166,24 @@ function CreateTheoryLesson() {
   };
 
   const handleAddCurriculum = async () => {
+    if (isAddingCurriculum) return;
     if (!curriculumInput.content.trim()) {
-      setError("Vui lòng nhập nội dung chương trình học.");
+      setModalError("Vui lòng nhập nội dung chương trình học.");
       return;
     }
     try {
+      setIsAddingCurriculum(true);
+      setModalError(null);
       await dispatch(addCurriculum(curriculumInput)).unwrap();
-      handleClose();
+      setShow(false);
       setCurriculumInput({ content: "", isTheory: true });
       toast.success("Thêm nội dung thành công");
       await getCurriculum();
     } catch (err) {
       const msg = getApiErrorMessage(err, "Không thể thêm nội dung mới.");
-      setError(msg);
-      void Swal.fire({
-        title: "Lỗi",
-        text: msg,
-        icon: "error",
-        confirmButtonText: "Đóng",
-        allowEscapeKey: true,
-      });
+      setModalError(msg);
+    } finally {
+      setIsAddingCurriculum(false);
     }
   };
 
@@ -178,17 +194,31 @@ function CreateTheoryLesson() {
   // Fix BUG-ADM-13: Trigger Swal.fire() in the submit handler instead of synchronously during render
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) return;
     setError(null);
+
+    const validationError = validateTheoryLessonsInput({
+      courseId,
+      periodStart: firstCourseDetail?.courseTimeStart ?? null,
+      periodEnd: firstCourseDetail?.courseTimeEnd ?? null,
+      lessons: inputData,
+    });
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
     try {
+      setIsSubmitting(true);
       await dispatch(
         createTheoryLesson({ courseId, lessons: inputData })
       ).unwrap();
       navigate("/quan-ly-lich-hoc/lop-ly-thuyet");
       toast.success("Tạo lịch học lý thuyết thành công!");
     } catch (err) {
-      const msg = getApiErrorMessage(
-        err,
-        "Không thể tạo lịch học lý thuyết. Vui lòng kiểm tra lại dữ liệu."
+      const msg = formatActionableApiError(
+        getApiErrorMessage(err, ""),
+        "Không thể tạo lịch học lý thuyết. Vui lòng kiểm tra lại khung ngày đào tạo và danh sách học viên đã thanh toán."
       );
       setError(msg);
       void Swal.fire({
@@ -198,6 +228,8 @@ function CreateTheoryLesson() {
         confirmButtonText: "Đóng",
         allowEscapeKey: true,
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -244,6 +276,43 @@ function CreateTheoryLesson() {
         </div>
 
         <div className="create-class-form">
+          <CreatePrerequisitePanel
+            title="Điều kiện tạo lịch học lý thuyết"
+            items={[
+              {
+                id: "theory-course",
+                label: "Đã chọn khoá học từ danh sách lớp lý thuyết",
+                status: courseId ? "ready" : "missing",
+                detail: courseId
+                  ? `Đang tạo lịch lý thuyết cho khoá học ${courseId}.`
+                  : "Chưa có mã khoá học được chọn trong phiên làm việc.",
+              },
+              {
+                id: "theory-period",
+                label: "Khoá học có khung thời gian học phần lý thuyết (CourseDetails)",
+                status: firstCourseDetail ? "ready" : courseId ? "missing" : "info",
+                detail: firstCourseDetail
+                  ? `Mọi ngày học phải nằm trong khoảng ${formatDate(firstCourseDetail.courseTimeStart)} – ${formatDate(firstCourseDetail.courseTimeEnd)} và không trùng ngày.`
+                  : "Cần thiết lập chi tiết thời gian cho khoá học trước.",
+              },
+              {
+                id: "theory-students",
+                label: "Lớp lý thuyết phải có ít nhất 1 học viên đã được Staff xác nhận thanh toán",
+                status: "info",
+                detail:
+                  "Backend tạo buổi học theo từng học viên trong lớp lý thuyết (ClassStudent). Nếu chưa có học viên thanh toán, hệ thống sẽ báo 'Không có học viên!'.",
+              },
+            ]}
+            nextStepLink={
+              !courseId
+                ? {
+                    to: "/quan-ly-lich-hoc/lop-ly-thuyet",
+                    label: "Quay lại danh sách lớp lý thuyết để chọn khoá học",
+                  }
+                : undefined
+            }
+          />
+
           {firstCourseDetail && (
             <div className="admin-schedule-banner">
               <BsCalendarRange aria-hidden="true" />
@@ -330,7 +399,7 @@ function CreateTheoryLesson() {
                         htmlFor={`location-${idx}`}
                         className="col-form-label"
                       >
-                        Địa điểm
+                        Địa điểm <span className="required-mark">*</span>
                       </label>
                       <input
                         type="text"
@@ -339,6 +408,8 @@ function CreateTheoryLesson() {
                         name="location"
                         placeholder="Nhập phòng học / địa điểm..."
                         value={row.location || ""}
+                        disabled={isSubmitting}
+                        required
                         onChange={(e) =>
                           handleInputChange(idx, "location", e.target.value)
                         }
@@ -350,7 +421,7 @@ function CreateTheoryLesson() {
                         htmlFor={`date-${idx}`}
                         className="col-form-label"
                       >
-                        Ngày học
+                        Ngày học <span className="required-mark">*</span>
                       </label>
                       <input
                         type="date"
@@ -358,6 +429,8 @@ function CreateTheoryLesson() {
                         id={`date-${idx}`}
                         name="status"
                         value={row.date || ""}
+                        disabled={isSubmitting}
+                        required
                         onChange={(e) =>
                           handleInputChange(idx, "date", e.target.value)
                         }
@@ -388,8 +461,9 @@ function CreateTheoryLesson() {
                 <button
                   className="btn btn-primary admin-btn-submit"
                   type="submit"
+                  disabled={isSubmitting || !courseId || !firstCourseDetail}
                 >
-                  Tạo lịch học
+                  {isSubmitting ? "Đang tạo..." : "Tạo lịch học"}
                 </button>
               </div>
             </div>
@@ -397,51 +471,39 @@ function CreateTheoryLesson() {
         </div>
       </div>
 
-      <Modal
+      <AppModal
         show={show}
         onHide={handleClose}
-        backdrop="static"
-        keyboard={true}
-        backdropClassName="backdrop"
-        dialogClassName="admin-class-detail-modal"
-        centered
-        size="lg"
+        title="Thêm chi tiết chương trình lý thuyết"
+        subtitle="Nội dung mới sẽ xuất hiện trong danh sách chọn của buổi học lý thuyết."
+        size="md"
+        isBusy={isAddingCurriculum}
+        errorMessage={modalError}
+        cancelLabel="Đóng"
+        confirmLabel="Thêm nội dung"
+        onConfirm={() => void handleAddCurriculum()}
       >
-        <Modal.Header closeButton>
-          <Modal.Title>Thêm chi tiết chương trình lý thuyết</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <div className="courseContentAdd">
-            <label htmlFor="newCurriculumContent" className="col-form-label">
-              Nội dung:
-            </label>
-            <input
-              id="newCurriculumContent"
-              type="text"
-              className="form-control"
-              placeholder="Nhập tên nội dung giảng dạy..."
-              value={curriculumInput.content}
-              onChange={(e) =>
-                setCurriculumInput({
-                  ...curriculumInput,
-                  content: e.target.value,
-                })
-              }
-            />
-          </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button variant="secondary" onClick={handleClose}>
-            Đóng
-          </Button>
-          <Button
-            className="btn btn-primary"
-            onClick={() => void handleAddCurriculum()}
-          >
-            Thêm
-          </Button>
-        </Modal.Footer>
-      </Modal>
+        <div className="courseContentAdd">
+          <label htmlFor="newCurriculumContent" className="col-form-label">
+            Nội dung <span className="required-asterisk">*</span>
+          </label>
+          <input
+            id="newCurriculumContent"
+            type="text"
+            className="form-control"
+            placeholder="Nhập tên nội dung giảng dạy..."
+            value={curriculumInput.content}
+            disabled={isAddingCurriculum}
+            onChange={(e) => {
+              setCurriculumInput({
+                ...curriculumInput,
+                content: e.target.value,
+              });
+              if (modalError) setModalError(null);
+            }}
+          />
+        </div>
+      </AppModal>
     </div>
   );
 }
@@ -455,6 +517,7 @@ export function CreatePracticeLesson() {
   // Fix BUG-ADM-12: Safely normalize courseId without throwing SyntaxError on plain strings
   const courseId = getStoredValue("courseId");
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [courseDetails, setCourseDetails] = useState<CourseDetailPeriod[]>([]);
   const [inputData, setInputData] = useState<PracticeLessonRow[]>([{}]);
   const navigate = useNavigate();
@@ -509,17 +572,31 @@ export function CreatePracticeLesson() {
   // Fix BUG-ADM-13: Trigger Swal.fire() inside the submit catch block instead of during render
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) return;
     setError(null);
+
+    const validationError = validatePracticeLessonsInput({
+      classId,
+      courseId,
+      availableDatesCount: dateByClassList.length,
+      lessons: inputData,
+    });
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
     try {
+      setIsSubmitting(true);
       await dispatch(
         createPracticeLesson({ classId, lessons: inputData })
       ).unwrap();
       toast.success("Tạo lịch học thực hành thành công!");
       navigate("/quan-ly-lich-hoc/lop-thuc-hanh");
     } catch (err) {
-      const msg = getApiErrorMessage(
-        err,
-        "Không thể tạo lịch học thực hành. Vui lòng kiểm tra lại dữ liệu."
+      const msg = formatActionableApiError(
+        getApiErrorMessage(err, ""),
+        "Không thể tạo lịch học thực hành. Vui lòng kiểm tra lại ngày học khả dụng và danh sách học viên đã đăng ký lớp thực hành."
       );
       setError(msg);
       void Swal.fire({
@@ -529,6 +606,8 @@ export function CreatePracticeLesson() {
         confirmButtonText: "Đóng",
         allowEscapeKey: true,
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -559,6 +638,45 @@ export function CreatePracticeLesson() {
         </div>
 
         <div className="create-class-form">
+          <CreatePrerequisitePanel
+            title="Điều kiện tạo lịch học thực hành"
+            items={[
+              {
+                id: "practice-class",
+                label: "Đã chọn lớp thực hành và khoá học từ danh sách",
+                status: classId && courseId ? "ready" : "missing",
+                detail:
+                  classId && courseId
+                    ? `Lớp #${classId} • Khoá học ${courseId}.`
+                    : "Chưa chọn lớp thực hành. Vui lòng mở trang này từ nút tạo lịch trong danh sách lớp thực hành.",
+              },
+              {
+                id: "practice-dates",
+                label: "Có ngày học khả dụng theo thứ/ca của lớp thực hành",
+                status: dateByClassList.length > 0 ? "ready" : classId ? "missing" : "info",
+                detail:
+                  dateByClassList.length > 0
+                    ? `Có ${dateByClassList.length} ngày khả dụng trong khung thời gian khoá học.`
+                    : "Chưa tải được ngày học khả dụng cho lớp này.",
+              },
+              {
+                id: "practice-students",
+                label: "Học viên đã đăng ký lớp thực hành",
+                status: "info",
+                detail:
+                  "Học viên cần thanh toán học phí (Staff xác nhận) và đăng ký ca thực hành trước khi buổi học xuất hiện trên lịch học viên/giảng viên.",
+              },
+            ]}
+            nextStepLink={
+              !classId || !courseId
+                ? {
+                    to: "/quan-ly-lich-hoc/lop-thuc-hanh",
+                    label: "Quay lại danh sách lớp thực hành để chọn lớp",
+                  }
+                : undefined
+            }
+          />
+
           {courseDetails.length > 0 ? (
             <div className="admin-schedule-periods">
               <div className="admin-schedule-periods__title">
@@ -727,8 +845,9 @@ export function CreatePracticeLesson() {
                 <button
                   className="btn btn-primary admin-btn-submit"
                   type="submit"
+                  disabled={isSubmitting || !classId || !courseId || dateByClassList.length === 0}
                 >
-                  Tạo lịch học
+                  {isSubmitting ? "Đang tạo..." : "Tạo lịch học"}
                 </button>
               </div>
             </div>
