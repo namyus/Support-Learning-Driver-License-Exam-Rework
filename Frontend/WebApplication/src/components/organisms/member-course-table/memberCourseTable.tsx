@@ -26,6 +26,7 @@ interface CourseItem {
   name: string;
   startDate: string;
   endDate: string;
+  numberOfStudents?: number | null;
   limitStudent: number;
   courseFee: number;
 }
@@ -197,7 +198,11 @@ function CourseTable() {
                   </td>
                 </tr>
               ) : data.length > 0 ? (
-                data.map((course, i) => (
+                data.map((course, i) => {
+                  const enrolled = Number(course.numberOfStudents ?? 0);
+                  const limit = Number(course.limitStudent ?? 0);
+                  const isFull = limit > 0 && enrolled >= limit;
+                  return (
                   <tr key={course.courseId || i} className="mh-course-row">
                     <td className="course-no" data-label="Thứ tự">
                       <p className="mh-course-index">{i + 1}</p>
@@ -219,9 +224,17 @@ function CourseTable() {
                     </td>
                     <td className="course-mem" data-label="Số lượng">
                       <p className="mh-course-limit">
-                        {course.limitStudent}{' '}
+                        {enrolled}/{limit}{' '}
                         <span className="mh-limit-unit">học viên</span>
                       </p>
+                      {isFull && (
+                        <span
+                          className="create-prereq-panel__badge create-prereq-panel__badge--error"
+                          aria-label={`Khóa học đã đủ số lượng học viên (${enrolled}/${limit})`}
+                        >
+                          Đã đủ chỗ
+                        </span>
+                      )}
                     </td>
                     <td
                       className="course-training-content"
@@ -252,7 +265,22 @@ function CourseTable() {
                       </ol>
                     </td>
                     <td className="course-register" data-label="Đăng ký">
-                      {member != null ? (
+                      {isFull ? (
+                        <div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="btnRegister mh-course-register-btn"
+                            disabled
+                            title={`Khóa học đã đủ số lượng học viên (${enrolled}/${limit}). Hiện không thể đăng ký thêm.`}
+                          >
+                            Đã đủ chỗ
+                          </Button>
+                          <div className="small text-danger mt-1">
+                            Đã đủ {enrolled}/{limit} học viên
+                          </div>
+                        </div>
+                      ) : member != null ? (
                         <Button
                           type="button"
                           className="btnRegister btn btn-primary mh-course-register-btn"
@@ -276,7 +304,8 @@ function CourseTable() {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               ) : (
                 <tr className="mh-course-state-row">
                   <td colSpan={6}>

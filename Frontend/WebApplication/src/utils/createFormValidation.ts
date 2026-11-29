@@ -142,6 +142,12 @@ export function formatActionableApiError(
     return fallbackActionMessage;
   }
 
+  if (normalized.includes('đã đủ số lượng học viên')) {
+    return cleaned;
+  }
+  if (normalized.includes('chưa có lớp học lý thuyết')) {
+    return 'Khoá học này chưa có lớp học lý thuyết đang hoạt động nên hiện chưa thể đăng ký. Vui lòng chọn khoá học khác hoặc liên hệ trung tâm.';
+  }
   if (normalized.includes('không có học viên')) {
     return 'Chưa thể tạo lịch học vì lớp học này chưa có học viên nào. Vui lòng đăng nhập tài khoản Nhân viên (Staff) để xác nhận thanh toán học phí cho ít nhất 1 học viên tại mục Quản lý thành viên, sau đó quay lại tạo lịch.';
   }

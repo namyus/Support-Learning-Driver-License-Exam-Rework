@@ -1,4 +1,4 @@
-﻿using AutoMapper;
+using AutoMapper;
 using Backend.DTO.Course;
 using Backend.Repository.CourseRepository;
 using Microsoft.EntityFrameworkCore;
@@ -178,14 +178,13 @@ namespace Backend.Services.Course
                 } ;
 
                 var mentor = await _mentorRepository.GetByIdAsync(courseCreateDto.TheoryTeacherId);
-                if (mentor == null)
+                if (mentor == null || mentor.IsTeachingTheory != true)
                 {
                     result.IsError = true;
-                    result.ErrorMessage = "MentorID này không tồn tại!";
+                    result.ErrorMessage = "Giảng viên lý thuyết không tồn tại hoặc không phụ trách giảng dạy lý thuyết!";
                     result.Payload = -3;
                     return result;
                 }
-                ;
                 var course = _mapper.Map<DB.Models.Course>(courseCreateDto);
                 course.NumberOfStudents = 0;
                 course.CreateTime = DateTime.Now;

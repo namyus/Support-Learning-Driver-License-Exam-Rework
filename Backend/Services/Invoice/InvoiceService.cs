@@ -1,4 +1,5 @@
-﻿using AutoMapper;
+using System.Data;
+using AutoMapper;
 using Backend.DB.Models;
 using Backend.DTO.Invoice;
 using Backend.Repository.ClassRepository;
@@ -189,7 +190,9 @@ namespace Backend.Services.Invoice
 
                 var theoryClass = await _classRepository
                     .GetAll()
-                    .FirstOrDefaultAsync(i => i.CourseId == course.CourseId && i.IsTheoryClass == true);
+                    .FirstOrDefaultAsync(i => i.CourseId == course.CourseId
+                                              && i.IsTheoryClass == true
+                                              && i.Status == true);
                 if (theoryClass == null)
                 {
                     result.IsError = true;
@@ -198,18 +201,62 @@ namespace Backend.Services.Invoice
                     return result;
                 }
 
+                var preCheckEnrolled = await _studentRepository
+                    .GetAll()
+                    .CountAsync(s => s.CourseId == course.CourseId);
+                var preCheckCount = Math.Max(preCheckEnrolled, course.NumberOfStudents ?? 0);
+                if (course.LimitStudent.HasValue && course.LimitStudent.Value > 0 && preCheckCount >= course.LimitStudent.Value)
+                {
+                    result.IsError = true;
+                    result.Payload = -2;
+                    result.ErrorMessage = $"Khóa học đã đủ số lượng học viên ({preCheckCount}/{course.LimitStudent.Value}). Hiện không thể xác nhận thêm học viên.";
+                    return result;
+                }
+
                 var strategy = _context.Database.CreateExecutionStrategy();
                 await strategy.ExecuteAsync(async () =>
                 {
-                    await using var transaction = await _context.Database.BeginTransactionAsync();
+                    await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
                     try
                     {
+                        // Serialize concurrent confirmations on the same Course row in SQL Server
+                        if (_context.Database.IsSqlServer())
+                        {
+                            await _context.Database.ExecuteSqlRawAsync(
+                                "SELECT courseID FROM dbo.Course WITH (UPDLOCK, HOLDLOCK) WHERE courseID = {0}",
+                                course.CourseId);
+                        }
+
+                        var lockedMember = await _memberRepository.GetMemberById(invoiceCreateDto.MemberId);
+                        var duplicateInvoice = await _invoiceRepository.GetAll()
+                            .AnyAsync(i => i.CourseId == course.CourseId && i.MemberId == invoiceCreateDto.MemberId);
+                        if (duplicateInvoice || lockedMember?.IsPaid == true)
+                        {
+                            throw new InvalidOperationException("Khóa học đã được học viên thanh toán");
+                        }
+
+                        var duplicateStudent = await _studentRepository.GetAll()
+                            .AnyAsync(i => i.CourseId == course.CourseId && i.MemberId == member.MemberId);
+                        if (duplicateStudent)
+                        {
+                            throw new InvalidOperationException("Học viên đã tồn tại");
+                        }
+
+                        var enrolledInTx = await _studentRepository
+                            .GetAll()
+                            .CountAsync(i => i.CourseId == course.CourseId);
+                        if (course.LimitStudent.HasValue && course.LimitStudent.Value > 0 && enrolledInTx >= course.LimitStudent.Value)
+                        {
+                            throw new InvalidOperationException(
+                                $"Khóa học đã đủ số lượng học viên ({enrolledInTx}/{course.LimitStudent.Value}). Hiện không thể xác nhận thêm học viên.");
+                        }
+
                         var invoice = _mapper.Map<DB.Models.Invoice>(invoiceCreateDto);
                         invoice.CourseId = member.CourseId;
                         invoice.InvoiceTime = DateTime.Now;
                         await _invoiceRepository.AddAsync(invoice);
 
-                        await AddMemberIntoCourse(course, member, theoryClass);
+                        await AddMemberIntoCourse(course, lockedMember ?? member, theoryClass, enrolledInTx);
 
                         await transaction.CommitAsync();
                     }
@@ -232,7 +279,8 @@ namespace Backend.Services.Invoice
         private async Task AddMemberIntoCourse(
             DB.Models.Course course,
             DB.Models.Member member,
-            DB.Models.Class theoryClass)
+            DB.Models.Class theoryClass,
+            int numberOfStudents)
         {
             try
             {
@@ -241,19 +289,6 @@ namespace Backend.Services.Invoice
 
                 member.IsPaid = true;
                 await _memberRepository.UpdateAsync(member);
-
-                var existStudent = await _studentRepository
-                    .GetAll()
-                    .FirstOrDefaultAsync(i => i.CourseId == courseId && i.MemberId == memberId);
-                if (existStudent != null)
-                {
-                    throw new Exception("Học viên đã tồn tại");
-                }
-
-                var numberOfStudents = await _studentRepository
-                    .GetAll()
-                    .Where(i => i.CourseId == courseId)
-                    .CountAsync();
 
                 var student = new DB.Models.Student
                 {
